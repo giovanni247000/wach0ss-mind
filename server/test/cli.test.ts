@@ -200,7 +200,8 @@ test('due comandi insieme al server che scrive non si disturbano', async (t) => 
   const writer = (async () => {
     for (let i = 0; working; i++) {
       nass.ctx.db.run('UPDATE users SET updated_at = ?', i);
-      await new Promise((done) => setImmediate(done));
+      // Un server fa anche altro. Senza nemmeno una pausa SQLite, che non dà turni, potrebbe non lasciar mai passare un comando.
+      await new Promise((done) => setTimeout(done, 1));
     }
   })();
   const all = await Promise.all(Array.from({ length: 4 }, () => run(['invito', 'ada'], envOf(nass))));
