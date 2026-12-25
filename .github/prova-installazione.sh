@@ -92,7 +92,7 @@ first() {
   title 'Cade, e si rialza da solo'
   # Il processo, e non "systemctl kill": quello, se il gruppo si svuota mentre lo conta, dà errore anche quando ha funzionato.
   running=$(systemctl show --property=MainPID --value nass)
-  sudo kill -KILL "$running"
+  sudo bash -c "kill -KILL $running" # quello di bash: il programma "kill" in un Debian ridotto all'osso non c'è
   sleep 2
   wait_for_it
   [ "$(systemctl show --property=MainPID --value nass)" != "$running" ] || fail 'non era caduto'
