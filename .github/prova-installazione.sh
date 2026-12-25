@@ -90,9 +90,12 @@ first() {
   use ritrova "$WORK/file"
 
   title 'Cade, e si rialza da solo'
-  sudo systemctl kill --signal=KILL nass
+  # Il processo, e non "systemctl kill": quello, se il gruppo si svuota mentre lo conta, dà errore anche quando ha funzionato.
+  running=$(systemctl show --property=MainPID --value nass)
+  sudo kill -KILL "$running"
   sleep 2
   wait_for_it
+  [ "$(systemctl show --property=MainPID --value nass)" != "$running" ] || fail 'non era caduto'
   use ritrova "$WORK/file"
 
   title 'Il disco dei file si è rotto: su quello nuovo si rimette la copia'
