@@ -1,0 +1,12 @@
+# Si è collegato un disco: se è quello delle copie se ne fa una. Lo avvia la regola di udev 91-nass-copia.rules, per ogni disco che si collega.
+
+[Unit]
+Description=Mind: è tornato il disco delle copie?
+After=nass.service local-fs.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/nass/nass.env
+ExecStart=/opt/nass/deploy/ritorno.sh
+# Niente Protect… e PrivateTmp: ciò che scollega deve sparire per tutti, e non solo per questo servizio.
+NoNewPrivileges=yes

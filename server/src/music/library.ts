@@ -3,7 +3,7 @@ import { grantedClasses, inLibrary, viewer } from '../access/grants.ts';
 import type { Ctx } from '../core/context.ts';
 import { jsonList, type Db, type Named } from '../core/db.ts';
 import { forbidden } from '../core/errors.ts';
-import { compare, searchKey, searchTerms, sortKey, splitExt } from '../core/names.ts';
+import { compare, searchTerms, sortKey, splitExt } from '../core/names.ts';
 import type { AuthUser, Req, Router } from '../core/router.ts';
 import { check, id, oneOf, queryInt, str, type Check } from '../core/validate.ts';
 import { sealCursor } from '../files/cursor.ts';

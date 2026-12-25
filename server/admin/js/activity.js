@@ -31,6 +31,12 @@ const SENTENCES = {
   'class.grants': { by: 'ha cambiato chi può usare la classe %' },
   'class.delete': { by: 'ha eliminato la classe %' },
   'settings.update': { by: 'ha cambiato le impostazioni del server' },
+  'disk.archive': { by: 'ha spostato i file di Mind su %' },
+  'disk.adopt': { by: 'ha scelto i file di Mind che stavano su %' },
+  'disk.backup': { by: 'ha scelto % per la copia di sicurezza' },
+  'disk.no_backup': { by: 'ha smesso di usare % per la copia di sicurezza' },
+  'disk.import': { by: 'ha copiato in Mind dei file da %' },
+  'disk.cleanup': { by: 'ha eliminato i file rimasti dopo lo spostamento' },
   'report.file': { by: 'ha segnalato %' },
   'report.event': { by: 'ha segnalato %' },
   'report.playlist': { by: 'ha segnalato %' },
@@ -46,8 +52,10 @@ export const REASONS = {
 
 /** Per qualche modifica il server dice anche che cosa è cambiato, e la frase può essere più precisa. @returns {string | undefined} */
 function precise(/** @type {Activity} */ { action, detail, user_id, target_id }) {
+  const isSelf = user_id !== null && user_id === target_id;
+  if (action === 'user.delete' && isSelf) return 'ha eliminato il proprio account';
   if (action !== 'user.update') return undefined;
-  if (user_id && user_id === target_id) return 'ha modificato il proprio profilo';
+  if (isSelf) return detail?.['role'] === 'member' ? 'ha lasciato l\'amministrazione' : 'ha modificato il proprio profilo';
   if (detail?.['sessions']) return 'ha scollegato i dispositivi di %';
   if (detail?.['role']) return detail['role'] === 'admin' ? 'ha affidato l\'amministrazione a %' : 'ha tolto l\'amministrazione a %';
   if (detail?.['active'] !== undefined) return detail['active'] ? 'ha riattivato l\'utente %' : 'ha disattivato l\'utente %';
@@ -90,15 +98,26 @@ export function sentence(entry, nameOf) {
   if (entry.action === 'auth.login_failed') {
     // Può essere stato chiunque: non si scrive che è stata quella persona.
     const name = entry.target_name ?? (entry.user_id && nameOf(entry.user_id));
-    return name ? [{ text: 'Accesso non riuscito come ' }, { text: name, strong: true }] : [{ text: 'Accesso non riuscito con un nome utente che non esiste' }];
+    return name ? [{ text: 'Accesso non riuscito come ' }, { text: name, strong: true }] : [{ text: `Accesso non riuscito con ${entry.user_id ? 'il nome utente di una persona eliminata' : 'un nome utente che non esiste'}` }];
   }
+  // Chi ha eliminato il proprio account non c'è più, ma il nome è quello di cui parla la riga.
+  const own = entry.user_id === entry.target_id ? entry.target_name : null;
   /** @type {Piece[]} */
-  const author = entry.user_id ? [{ text: nameOf(entry.user_id) ?? 'Una persona eliminata', strong: true }, { text: ' ' }] : known?.alone ? [] : [{ text: 'Il server ' }];
+  const author = entry.user_id ? [{ text: nameOf(entry.user_id) ?? own ?? 'Una persona eliminata', strong: true }, { text: ' ' }] : known?.alone ? [] : [{ text: 'Il server ' }];
   if (entry.action.startsWith('report.')) return [...author, { text: 'ha segnalato ' }, ...target(entry), ...owner(entry, nameOf), ...why(entry.detail)];
   const text = precise(entry) ?? (known ? ((!entry.user_id && known.alone) || known.by) : `ha registrato “${entry.action}”`);
   const at = text.indexOf('%');
   if (at < 0) return [...author, { text }];
   return [...author, { text: text.slice(0, at) }, ...target(entry), { text: text.slice(at + 1) }].filter((piece) => piece.text);
+}
+
+/** Dove si apre ciò che è stato segnalato. Senza nome è privato: un file chi amministra lo apre lo stesso, un appuntamento o una playlist no. @returns {string | null} */
+export function reportedAt(/** @type {Activity} */ { action, target_id: id, target_name: name, detail }) {
+  if (!id) return null;
+  if (action === 'report.file') return `#/file?vedi=${id}`;
+  if (!name) return null;
+  if (action === 'report.event') return `#/calendario?evento=${id}${detail['occurrence'] ? `&data=${encodeURIComponent(String(detail['occurrence']))}` : ''}`;
+  return action === 'report.playlist' ? `#/musica/playlist/${id}` : null;
 }
 
 export const plain = (/** @type {Piece[]} */ pieces) => pieces.map((piece) => piece.text).join('');

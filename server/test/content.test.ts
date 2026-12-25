@@ -225,6 +225,8 @@ test('un contenuto che manca, è tronco o non si legge è un errore, mai un file
       const response = await bea.fetch(`/files/${id}/content`, { headers });
       const body = (await response.json()) as any;
       assert.deepEqual([response.status, body.error.code], [500, 'internal']);
+      // Riprovare serve solo se è il disco a non rispondere.
+      assert.match(body.error.message, id === locked ? /Riprova/ : /questo file è rovinato, o manca/);
       assert.ok(!JSON.stringify(body).includes(nass.dir));
     }
   }

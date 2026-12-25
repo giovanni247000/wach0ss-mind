@@ -1,7 +1,7 @@
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
 import { gzip } from 'node:zlib';
 import { promisify } from 'node:util';
-import { ApiError, diskFull, isDiskFull, notFound } from './errors.ts';
+import { ApiError, diskFull, isDiskFailing, isDiskFull, notFound } from './errors.ts';
 import type { Log } from './log.ts';
 import type { Check } from './validate.ts';
 
@@ -55,7 +55,8 @@ export const created = (value: object): Created => new Created(value);
 /** Oggetto → 200 JSON, `created()` → 201, niente → 204, `HANDLED` → risposta già inviata. */
 export type Result = object | Created | typeof HANDLED | void;
 export type Handler = (req: Req) => Result | Promise<Result>;
-export type Access = 'public' | 'user' | 'admin';
+/** `link`: un utente, oppure chi apre un indirizzo preparato per lui (links.ts). Solo per rotte che leggono. */
+export type Access = 'public' | 'user' | 'admin' | 'link';
 
 interface Route {
   method: string;
@@ -149,7 +150,8 @@ export async function sendJson(req: IncomingMessage, res: ServerResponse, status
 
 export async function sendError(req: IncomingMessage, res: ServerResponse, error: unknown, log: Log): Promise<void> {
   const isFull = isDiskFull(error);
-  const known = error instanceof ApiError ? error : isFull ? diskFull() : new ApiError('internal', 'Il server ha avuto un problema. Riprova tra poco.');
+  const known = error instanceof ApiError ? error : isFull ? diskFull()
+    : new ApiError('internal', isDiskFailing(error) ? 'Il disco del server dà errori. Avvisa subito chi lo amministra.' : 'Il server ha avuto un problema. Riprova tra poco.');
   // Un telefono che cambia rete a metà di un invio è normale: non è un errore da scrivere nel registro.
   const gone = res.destroyed || (req.destroyed && !req.complete);
   if (!(error instanceof ApiError)) log[gone ? 'debug' : 'error'](`${req.method} ${req.url?.split('?')[0]}${isFull ? ': il disco è pieno' : ''}`, isFull ? undefined : error);

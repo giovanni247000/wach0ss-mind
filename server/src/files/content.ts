@@ -1,8 +1,10 @@
 import { open, type FileHandle } from 'node:fs/promises';
+import type { ServerResponse } from 'node:http';
 import { pipeline } from 'node:stream/promises';
 import { signedIn } from '../admin/users.ts';
 import type { Ctx } from '../core/context.ts';
 import { ApiError, notFound } from '../core/errors.ts';
+import { signLink } from '../core/links.ts';
 import { splitExt } from '../core/names.ts';
 import { HANDLED, type Req, type Router } from '../core/router.ts';
 import { check, oneOf } from '../core/validate.ts';
@@ -19,6 +21,8 @@ interface Sent {
   mime: string;
   /** Il nome con cui salvarlo. Senza, è un'immagine da mostrare. */
   name?: string;
+  /** Da mostrare nella pagina, se il tipo è tra quelli innocui. */
+  inline?: boolean;
   /** Quanto deve essere lungo, se si sa: un contenuto troncato non va mai spacciato per intero. */
   size?: number;
 }
@@ -31,13 +35,13 @@ async function sendFile(ctx: Ctx, req: Req, sent: Sent): Promise<typeof HANDLED>
   return HANDLED;
 }
 
-async function sendBytes(ctx: Ctx, { method, headers, res }: Req, sent: Sent): Promise<typeof HANDLED> {
+async function sendBytes(ctx: Ctx, { method, headers, query, res }: Req, sent: Sent): Promise<typeof HANDLED> {
   // Si apre prima di scrivere le intestazioni: se manca si può ancora rispondere con un errore. Il file aperto resta leggibile anche se intanto
   // viene sostituito o eliminato: chi sta scaricando finisce la versione che aveva cominciato.
   const file = await open(sent.path, 'r');
   try {
     const { size } = await file.stat();
-    if (sent.size !== undefined && sent.size !== size) throw new Error(`${sent.path} è lungo ${size} byte invece di ${sent.size}`);
+    if (sent.size !== undefined && sent.size !== size) throw damaged(ctx, new Error(`${sent.path} è lungo ${size} byte invece di ${sent.size}`));
     const range = method === 'GET' && [undefined, sent.etag].includes(headers['if-range'] as string | undefined) ? parseRange(headers.range, size) : null;
     if (range === 'bad') {
       res.setHeader('Content-Range', `bytes */${size}`);
@@ -45,21 +49,32 @@ async function sendBytes(ctx: Ctx, { method, headers, res }: Req, sent: Sent): P
     }
     const { start, end } = range ?? { start: 0, end: size - 1 };
     if (range) res.setHeader('Content-Range', `bytes ${start}-${end}/${size}`);
-    if (sent.name !== undefined) res.setHeader('Content-Disposition', disposition(sent.name));
+    if (sent.name !== undefined) res.setHeader('Content-Disposition', disposition(sent.name, sent.inline && SHOWN.has(sent.mime)));
+    // Un PDF si guarda dentro la pagina di Mind, e in nessun'altra.
+    res.setHeader('Content-Security-Policy', "frame-ancestors 'self'");
     res.writeHead(range ? 206 : 200, {
-      ETag: sent.etag, 'Cache-Control': 'private, no-cache', 'Accept-Ranges': 'bytes', 'Content-Type': sent.mime, 'Content-Length': end - start + 1,
+      // Con un indirizzo temporaneo lo chiede il browser da sé: senza `no-store` ne terrebbe una copia sul disco, anche dopo l'uscita.
+      ETag: sent.etag, 'Cache-Control': query.has('ticket') ? 'private, no-store' : 'private, no-cache', 'Accept-Ranges': 'bytes', 'Content-Type': sent.mime, 'Content-Length': end - start + 1,
     });
+    if (method !== 'HEAD' && size > 0) return await sendAll(ctx, res, bytesOf(file, start, end), sent.path);
+    res.end();
+    return HANDLED;
+  } finally {
+    await file.close().catch(() => {});
+  }
+}
+
+/** Manda i byte fino in fondo: le intestazioni sono già partite. `what` è il nome da scrivere nel registro se qualcosa va storto. */
+export async function sendAll(ctx: Ctx, res: ServerResponse, bytes: AsyncGenerator<Buffer>, what: string): Promise<typeof HANDLED> {
+  try {
     // `pipeline` si ferma anche se il telefono sparisce; `.pipe()` lascerebbe il file aperto per sempre.
-    if (method === 'HEAD' || size === 0) res.end();
-    else await pipeline(bytesOf(file, start, end), res);
+    await pipeline(bytes, res);
   } catch (error) {
     // Il telefono ha smesso di ascoltare: succede a ogni salto avanti in un brano.
     if (GONE.has((error as NodeJS.ErrnoException).code ?? '')) return HANDLED;
     // Un disco che non legge invece va saputo, e da qui in poi sembrerebbe un telefono sparito: la risposta è già interrotta.
-    if (res.headersSent) ctx.log.error(`${sent.path} non si riesce a leggere fino in fondo`, error);
+    if (!(error instanceof ApiError)) ctx.log.error(`${what} non si riesce a leggere fino in fondo`, error);
     throw error;
-  } finally {
-    await file.close().catch(() => {});
   }
   return HANDLED;
 }
@@ -68,7 +83,7 @@ async function sendBytes(ctx: Ctx, { method, headers, res }: Req, sent: Sent): P
  * I byte da `start` a `end` compresi. Un disco che si guasta può darne meno di quelli promessi: l'errore chiude la connessione, perché tenendola
  * aperta la risposta successiva sembrerebbe la fine di questo file.
  */
-async function* bytesOf(file: FileHandle, start: number, end: number): AsyncGenerator<Buffer> {
+export async function* bytesOf(file: FileHandle, start: number, end: number): AsyncGenerator<Buffer> {
   for (let at = start; at <= end; ) {
     const size = Math.min(BLOCK, end - at + 1);
     const { bytesRead, buffer } = await file.read(Buffer.allocUnsafe(size), 0, size, at);
@@ -92,11 +107,14 @@ function parseRange(header: string | undefined, size: number): { start: number; 
 const isListed = (header: string | undefined, etag: string): boolean =>
   header?.trim() === '*' || (header ?? '').split(',').some((tag) => tag.trim().replace(/^W\//, '') === etag);
 
+/** Ciò che un browser può aprire da sé. Mai HTML, SVG o XML: girerebbero con l'indirizzo di Mind, e potrebbero agire al posto di chi li apre. */
+const SHOWN = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif']);
+
 /** Solo ASCII in `filename`, il nome vero in `filename*`. */
-function disposition(name: string): string {
+export function disposition(name: string, inline = false): string {
   const plain = name.replace(/[^\x20-\x7e]|["\\%]/gu, '_');
   const full = encodeURIComponent(name.toWellFormed()).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
-  return `attachment; filename="${plain}"; filename*=UTF-8''${full}`;
+  return `${inline ? 'inline' : 'attachment'}; filename="${plain}"; filename*=UTF-8''${full}`;
 }
 
 /**
@@ -108,9 +126,16 @@ async function withFile(ctx: Ctx, req: Req, send: (file: StoredFile) => Promise<
   try {
     return await send(file);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || readableFile(ctx, req.user, file.id).rev === file.rev) throw error;
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    if (readableFile(ctx, req.user, file.id).rev === file.rev) throw damaged(ctx, error);
     return withFile(ctx, req, send);
   }
+}
+
+/** Può succedere a chi strappa un disco mentre ci si scrive. Riprovare non serve, e a chi legge va detto. */
+function damaged(ctx: Ctx, error: unknown): ApiError {
+  ctx.log.error('Il contenuto di un file manca, o è rovinato. Per l\'elenco: sudo nass controlla', error);
+  return new ApiError('internal', 'Sul disco del server questo file è rovinato, o manca. Avvisa chi lo amministra.');
 }
 
 /**
@@ -126,16 +151,19 @@ async function prepared<T>(ctx: Ctx, req: Req, file: StoredFile, copy: Promise<T
 }
 
 export function register(router: Router, ctx: Ctx): void {
-  router.get('/files/:id/content', 'user', (req) => {
-    const isPlayer = req.query.has('playable') && check('playable', oneOf('0', '1'), req.query.get('playable')) === '1';
+  router.get('/files/:id/content', 'link', (req) => {
+    const one = <T extends string>(name: string, ...values: [T, ...T[]]): T | null => (req.query.has(name) ? check(name, oneOf(...values), req.query.get(name)) : null);
+    const [player, inline] = [one('playable', '0', '1', 'aac') ?? '0', one('inline', '0', '1') === '1'];
     return withFile(ctx, req, async (file) => {
       const etag = `${file.id}-${file.rev}`;
-      const original = { path: ctx.store.object(file.object), etag: `"${etag}"`, mime: file.mime, name: file.name, size: file.size };
-      if (!isPlayer) return sendFile(ctx, req, original);
-      const { path, mime, size } = await prepared(ctx, req, file, ctx.media.playable(file));
+      const original = { path: ctx.store.object(file.object), etag: `"${etag}"`, mime: file.mime, name: file.name, size: file.size, inline };
+      if (player === '0') return sendFile(ctx, req, original);
+      const { path, mime, size } = await prepared(ctx, req, file, ctx.media.playable(file, player === 'aac'));
       return sendFile(ctx, req, path === original.path ? original : { path, etag: `"${etag}-m4a"`, mime, name: `${splitExt(file.name).stem}.m4a`, size });
     });
   });
+
+  router.post('/files/:id/link', 'user', (req) => signLink(`/files/${readableFile(ctx, req.user, req.params['id']!).id}/content`, req.session.id, ctx.now()));
 
   router.get('/files/:id/thumbnail', 'user', (req) => {
     const size = check('size', oneOf('small', 'large'), req.query.get('size') ?? 'small');

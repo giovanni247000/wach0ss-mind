@@ -1,26 +1,9 @@
-/* La cornice, gli elenchi, la tabella dei permessi. */
+/* Accesso e amministrazione: parti di pagina, elenchi, la tabella dei permessi, la panoramica. */
 
-.shell { display: grid; grid-template-columns: 14.5rem minmax(0, 1fr); min-height: 100dvh; }
-.shell.alone { grid-template-columns: minmax(0, 1fr); align-content: start; }
-.side { position: sticky; top: 0; display: flex; flex-direction: column; gap: 1.5rem; height: 100dvh; padding: 1.5rem 1rem; border-right: 1px solid var(--line); background: var(--side); overflow-y: auto; }
-.brand { display: flex; align-items: center; gap: .65rem; padding: 0 .5rem; font-weight: 650; overflow-wrap: anywhere; }
-.side nav a { display: block; padding: .5rem .75rem; border-radius: var(--radius); color: var(--text); text-decoration: none; }
-.side nav a:hover { background: var(--line); }
-.side nav a[aria-current] { background: var(--page); box-shadow: inset 0 0 0 1px var(--line); color: var(--accent); font-weight: 600; }
-.who { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .25rem .75rem; margin-top: auto; padding-left: .75rem; }
-.who a { color: inherit; overflow-wrap: anywhere; }
-/* Chi non amministra non ha un menu: la cornice è solo una striscia in alto. */
-.alone .side { position: static; flex-flow: row wrap; align-items: center; justify-content: space-between; height: auto; padding: .75rem clamp(1rem, 4vw, 3.5rem); border-right: 0; border-bottom: 1px solid var(--line); }
-.alone .brand, .alone .who { margin: 0; padding: 0; }
-
-main { min-width: 0; padding: 2.5rem clamp(1rem, 4vw, 3.5rem) 4rem; }
-.title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1.5rem; max-width: 64rem; margin-bottom: 1.75rem; }
-.back { flex-basis: 100%; font-size: .9375rem; }
-.back:empty { display: none; }
-.back a::before { content: '‹ '; }
-.lost { position: sticky; top: 0; z-index: 9; padding: .6rem 1rem; background: var(--warn-page); color: var(--warn); text-align: center; }
-
-.gate { max-width: 28rem; margin: 0 auto; padding: clamp(2rem, 10vh, 6rem) 1.25rem 3rem; }
+.gate { max-width: 29rem; margin: clamp(1rem, 9vh, 6rem) auto 2rem; padding: 2.25rem; border: 1px solid var(--line); border-radius: 1.25rem; background: var(--page); }
+@media (max-width: 34rem) {
+  .gate { margin: 0; padding: 2rem 1.25rem 3rem; border: 0; border-radius: 0; }
+}
 .gate > * + *, .gate > div > * + *, .gate form > * + *, details > * + * { margin-top: 1.1rem; }
 
 /* Una parte di pagina: di che cosa si tratta, e accanto i comandi */
@@ -53,9 +36,6 @@ main { min-width: 0; padding: 2.5rem clamp(1rem, 4vw, 3.5rem) 4rem; }
 }
 
 /* Elenchi */
-.badge, .avatar { flex: none; display: grid; place-items: center; width: 2.25rem; height: 2.25rem; background: color-mix(in srgb, var(--c) 20%, var(--page)); line-height: 1; }
-.badge { border-radius: .6rem; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--c) 55%, var(--page)); font-size: 1.15rem; }
-.avatar { border-radius: 50%; font-size: .8125rem; font-weight: 600; }
 .rows { max-width: 64rem; }
 .rows > li + li { border-top: 1px solid var(--line); }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .9rem; min-height: 3.75rem; padding: .6rem .25rem; color: inherit; text-decoration: none; }
@@ -89,8 +69,11 @@ summary { color: var(--accent); cursor: pointer; }
 .guide dt { font-weight: 550; }
 
 /* Barra di ciò che resta da salvare */
-.savebar { position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.5rem; max-width: 64rem; padding: .9rem 0; border-top: 1px solid var(--edge); background: var(--page); }
+.savebar { position: sticky; bottom: var(--below, -4rem); z-index: 5; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.5rem; max-width: 64rem; padding: .9rem 0; border-top: 1px solid var(--edge); background: var(--page); }
 .savebar > div:first-child { flex: 1 1 14rem; font-weight: 550; }
+/* Passando da un campo all'altro con la tastiera, quello che ha il fuoco non deve finirci sotto */
+main:has(.savebar:not([hidden])) { scroll-padding-bottom: 6rem; }
+@media (max-width: 56rem) { html:has(.savebar:not([hidden])) { scroll-padding-bottom: 16rem; } }
 
 /* Panoramica */
 .figure { font-size: 2.25rem; line-height: 1.1; font-weight: 650; letter-spacing: -.02em; }
@@ -106,6 +89,7 @@ summary { color: var(--accent); cursor: pointer; }
 .shares { margin-top: .5rem; }
 .shares li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .1rem .75rem; padding: .5rem 0; }
 .shares li > :first-child { grid-row: span 2; }
+.shares .thumb { width: 2.25rem; height: 2.25rem; }
 .shares a { color: inherit; font-weight: 550; text-decoration: none; overflow-wrap: anywhere; }
 .shares a:hover { text-decoration: underline; }
 .shares .number { font-size: .9375rem; }
@@ -157,7 +141,7 @@ summary { color: var(--accent); cursor: pointer; }
 .head { width: 100%; height: 100%; min-height: 3.25rem; padding: .35rem .5rem; border: 0; border-radius: 0; font-weight: 550; }
 .head:focus-visible, .cell:focus-within { outline: 3px solid var(--accent); outline-offset: -3px; }
 .heads .head { flex-direction: column; justify-content: flex-start; gap: .25rem; font-size: .875rem; line-height: 1.2; }
-.heads .badge { width: 1.9rem; height: 1.9rem; font-size: 1rem; }
+.heads .tile { width: 1.9rem; height: 1.9rem; }
 .heads .hint { font-size: .75rem; }
 .head-name { display: -webkit-box; max-width: 6rem; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 tbody .head { display: flex; align-items: center; justify-content: flex-start; gap: .65rem; text-align: left; }
@@ -177,19 +161,6 @@ tbody .head .row-name { display: -webkit-box; overflow: hidden; -webkit-box-orie
 .levels { display: grid; gap: .4rem; }
 .levels button { flex-direction: column; align-items: flex-start; text-align: left; }
 
-@media (max-width: 56rem) {
-  .shell { display: block; }
-  .side { position: static; gap: .5rem .75rem; flex-flow: row wrap; align-items: center; height: auto; padding: .75rem 1rem 0; border-right: 0; border-bottom: 1px solid var(--line); }
-  .brand { flex: 1; padding: 0; }
-  .who { flex-wrap: nowrap; margin: 0; padding: 0; }
-  .side nav { order: 1; flex-basis: calc(100% + 2rem); margin: 0 -1rem; overflow-x: auto; scrollbar-width: none; }
-  .side nav ul { display: flex; padding: 0 .5rem; }
-  .side nav a { padding: .7rem .6rem; border-radius: 0; white-space: nowrap; }
-  .side nav a[aria-current] { background: none; box-shadow: inset 0 -3px 0 var(--accent); }
-  .side nav a:focus-visible { outline-offset: -3px; }
-  main { padding-top: 1.5rem; }
-  h1 { font-size: 1.5rem; }
-}
 @media (max-width: 34rem) {
   .scroller { --first: 7.75rem; margin-inline: -1rem; border-inline: 0; border-radius: 0; max-width: none; }
   .matrix td { width: 5.9rem; min-width: 5.9rem; }

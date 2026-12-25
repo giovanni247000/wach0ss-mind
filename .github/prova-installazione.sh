@@ -3,6 +3,7 @@
 # Lo lancia .github/workflows/prove.yml, su Ubuntu e Debian appena preparati. Solo su un computer usa e getta: alla fine elimina tutto.
 #
 #   bash .github/prova-installazione.sh prima [opzioni di install.sh]    installa e prova
+#   bash .github/prova-installazione.sh aggiorna COMMIT [opzioni]        installa la versione che c'era in quel commit, la usa, e passa a questa
 #   bash .github/prova-installazione.sh dopo                             controlla che ci sia ancora tutto, per esempio dopo un riavvio, e toglie
 set -euo pipefail
 
@@ -15,6 +16,7 @@ fail() {
   printf '\nNON VA: %s\n' "$*" >&2
   sudo systemctl status nass --no-pager >&2 || true
   sudo journalctl -u nass -n 60 --no-pager -o cat >&2 || true
+  sudo journalctl -u nass-dischi -n 20 --no-pager -o cat >&2 || true
   exit 1
 }
 use() { "$NODE" --disable-warning=ExperimentalWarning .github/prova-uso.ts "$@" || fail "prova-uso.ts $1"; }
@@ -29,11 +31,53 @@ wait_for_it() {
   fail 'il server non risponde'
 }
 data() { sudo sed -n 's/^NASS_DATA_DIR=//p' /etc/nass/nass.env; }
+version_in() { sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$1/server/package.json"; }
+code() { sudo nass codice | sed -n 's/.*codice di configurazione  //p'; }
+
+# Chi ha già Mind, dalla prima versione uscita in poi: git pull, e di nuovo install.sh.
+upgrade() {
+  local version before setup
+  version=$(version_in .)
+  mkdir -p "$WORK/file"
+  git clone -q . "$WORK/mind"
+  git -C "$WORK/mind" checkout -q "$1"
+  before=$(version_in "$WORK/mind")
+  shift
+
+  title "La versione $before, com'era quando è uscita"
+  sudo bash "$WORK/mind/install.sh" --si "$@"
+  ffmpeg -loglevel error -y -f lavfi -i sine=duration=5 -c:a libvorbis -metadata title='Prova di ascolto' -metadata artist=Mind "$WORK/file/Brano.ogg"
+  setup=$(code)
+  use configura "$setup" "$WORK/file"
+  if [[ " $* " == *' --copia '* ]]; then sudo systemctl start nass-copia; fi
+
+  title 'Il comando della guida'
+  git -C "$WORK/mind" checkout -q -
+  sudo bash "$WORK/mind/install.sh" </dev/null 2>&1 | tee "$WORK/installazione.log"
+  said "Aggiorno Mind dalla versione $before alla $version"
+  [ "$(nass --version)" = "$version" ] || fail 'la versione non è quella nuova'
+  use ritrova "$WORK/file"
+  use pagina
+  sudo nass stato
+  sudo nass controlla --sha256
+  if [[ " $* " == *' --copia '* ]]; then
+    systemctl is-active nass-copia.timer
+    sudo systemctl start nass-copia || { sudo journalctl -u nass-copia --no-pager >&2; fail 'la copia di ogni notte'; }
+  fi
+
+  title 'Si torna a quella di prima, e poi di nuovo a questa'
+  sudo /opt/nass/precedente/deploy/install.sh </dev/null
+  [ "$(nass --version)" = "$before" ] || fail 'la versione non è quella di prima'
+  use ritrova "$WORK/file"
+  sudo bash "$WORK/mind/install.sh" </dev/null
+  use ritrova "$WORK/file"
+  use pagina
+}
 
 first() {
-  local version code mount
+  local version setup mount unit
   mkdir -p "$WORK/file"
-  version=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' server/package.json)
+  version=$(version_in .)
 
   title 'Installazione'
   install "$@"
@@ -54,8 +98,9 @@ first() {
   ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=4032x3024 -frames:v 1 "$WORK/file/Foto grande.jpg"
   ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=1920x1080:rate=30:duration=3 -f lavfi -i sine=duration=3 -c:v libx264 -pix_fmt yuv420p -c:a aac "$WORK/file/Filmato.mp4"
   ffmpeg -loglevel error -y -f lavfi -i sine=duration=5 -c:a libvorbis -metadata title='Prova di ascolto' -metadata artist=Mind "$WORK/file/Brano.ogg"
-  code=$(sudo nass codice | sed -n 's/.*codice di configurazione  //p')
-  use configura "$code" "$WORK/file"
+  setup=$(code)
+  use configura "$setup" "$WORK/file"
+  use pagina
   sudo nass invito prova | tail -n 12
   sudo nass impronta
 
@@ -116,11 +161,15 @@ first() {
     title 'Il disco dei file si scollega, e torna'
     sudo systemctl stop nass
     sudo umount /mnt/disco-dati
+    # A ogni avvio systemd prova anche a ricollegarlo: finché non lo si permette, è come se il disco fosse staccato.
+    unit=$(systemd-escape -p --suffix=mount /mnt/disco-dati)
+    sudo systemctl mask --runtime "$unit"
     sudo systemctl start nass
     sleep 5
     sudo journalctl -u nass -n 20 --no-pager -o cat | tee /dev/stderr | grep -q "Non trovo l'archivio" || fail 'non spiega che il disco manca'
     if sudo test -e "$(data)"; then fail 'ha scritto nella cartella vuota, al posto del disco'; fi
-    sudo mount -a
+    sudo systemctl unmask --runtime "$unit"
+    sudo systemctl daemon-reload
     wait_for_it
     use ritrova "$WORK/file"
   fi
@@ -150,6 +199,7 @@ after() {
 
 case ${1-} in
   prima) shift; first "$@" ;;
+  aggiorna) shift; upgrade "$@" ;;
   dopo) after ;;
   *) sed -n '2,/^set/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; exit 2 ;;
 esac

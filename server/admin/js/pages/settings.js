@@ -38,7 +38,7 @@ export function settings(/** @type {import('../parts.js').Page} */ page) {
 
 function editing(/** @type {import('../parts.js').Page} */ page, /** @type {Settings} */ saved, /** @type {{ load: () => Promise<void>, redraw: () => void }} */ view) {
   const update = () => bar.update();
-  const name = field({ name: 'server_name', label: 'Nome', hint: 'Si legge nell\'app, negli inviti e in cima a questo pannello.', maxlength: 60, value: saved.server_name, autocomplete: 'off', check: (value) => (value.trim() ? '' : 'Scrivi un nome.'), oninput: update });
+  const name = field({ name: 'server_name', label: 'Nome', hint: 'Si legge nell\'app, negli inviti e in cima a questa pagina.', maxlength: 60, value: saved.server_name, autocomplete: 'off', check: (value) => (value.trim() ? '' : 'Scrivi un nome.'), oninput: update });
   const address = field({
     name: 'remote_address', label: 'Indirizzo da fuori casa', type: 'url', inputmode: 'url', maxlength: 300, value: saved.remote_address ?? '', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false',
     hint: 'Facoltativo. In casa l\'app usa l\'indirizzo locale, fuori prova questo. Se non scrivi la porta vale la 443.', check: addressProblem, oninput: update,
@@ -66,7 +66,11 @@ function editing(/** @type {import('../parts.js').Page} */ page, /** @type {Sett
     page, fields: () => [name, address, days], undo: view.redraw, reload: view.load, changes: () => Object.keys(patch()).length,
     save: async () => {
       const changes = patch();
-      const send = () => api.patch('/admin/settings', changes);
+      // Dalla risposta solo ciò che si è mandato: il resto può averlo cambiato un altro, e fino alla rilettura sembrerebbe una modifica fatta qui, da mandare indietro.
+      const send = async () => {
+        const now = await api.patch('/admin/settings', changes);
+        Object.assign(saved, Object.fromEntries(Object.keys(changes).map((name) => [name, now[name]])));
+      };
       if (changes.trash_days !== undefined && changes.trash_days < saved.trash_days) {
         // Accorciare i giorni elimina file: si dice prima.
         const sure = await ask({
@@ -87,7 +91,7 @@ function editing(/** @type {import('../parts.js').Page} */ page, /** @type {Sett
     section('Accesso da fuori casa', 'Senza, il server si raggiunge solo dalla rete di casa.', address.element,
       h('p', {}, 'Ci sono tre strade:'),
       h('ol', { class: 'ways' },
-        way('Tailscale, consigliata', 'https://nas.la-tua-rete.ts.net:8443', 'Una rete privata tra i tuoi dispositivi: sul router non si apre nulla e il server resta invisibile a tutti gli altri. Installa Tailscale sul server e sugli iPhone, invita nella rete chi userà Mind, poi scrivi qui sopra il nome del server.'),
+        way('Tailscale, consigliata', 'https://nas.la-tua-rete.ts.net:8443', 'Una rete privata tra i tuoi dispositivi: sul router non si apre nulla e il server resta invisibile a tutti gli altri. Installa Tailscale sul server, sugli iPhone e sui computer che useranno Mind da fuori, invita nella rete le altre persone, poi scrivi qui sopra il nome del server.'),
         way('Nome pubblico e porta aperta', 'https://casa.esempio.it:8443', 'Serve un nome che porti a casa tua, anche dinamico, e sul router la porta 8443 inoltrata al server. Chiunque su Internet può provare ad accedere: scegliete password lunghe e tieni Mind aggiornato.'),
         way('Proxy inverso', 'https://nass.esempio.it', 'Se hai già Caddy, nginx o Traefik con il suo certificato, avvia Mind con ', h('code', {}, 'NASS_HTTP_PORT'), ' e inoltra lì le richieste. Il proxy deve aggiungere ', h('code', {}, 'X-Forwarded-For'), ', altrimenti chi sbaglia troppe volte la password blocca l\'accesso a tutti.')),
       h('p', { class: 'hint' }, 'Nelle prime due l\'app riconosce il server dal suo codice di sicurezza: non serve comprare né rinnovare un certificato.')),

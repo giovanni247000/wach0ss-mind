@@ -42,7 +42,7 @@ case "$*" in *ipod*) while [ ! -e '${gate}'"$object" ]; do /bin/sleep 0.01; done
 function listeners(nass: Nass): () => number {
   let count = 0;
   const { playable } = nass.ctx.media;
-  nass.ctx.media.playable = (file) => (count++, playable(file));
+  nass.ctx.media.playable = (file, always) => (count++, playable(file, always));
   return () => count;
 }
 const conversions = (fakes: Fakes): string[] => fakes.calls('ffmpeg').filter((call) => call.includes('-f ipod'));
@@ -92,6 +92,24 @@ test('ciò che iPhone sa leggere si riceve com\'è, e così ciò che non è un b
     sameBytes(Buffer.from(await response.arrayBuffer()), bytes);
   }
   assert.deepEqual([conversions(fakes), cached(nass, 'audio')], [[], []]);
+});
+
+test('un browser che non sa leggere un brano lo chiede convertito, anche se iPhone lo leggerebbe', { skip }, async (t) => {
+  const nass = await startNass(t);
+  const bea = nass.user('bea');
+  const flac = samples.make('intero.flac', '-f', 'lavfi', '-i', 'sine=440:d=2:r=44100', '-ac', '2');
+  const file = await bea.upload('Intero.flac', flac);
+  const { url } = await bea.ok(200, 'POST', `/files/${file.id}/link`);
+  const listen = async (query: string): Promise<[number, string | null, string | null]> => {
+    const reply = await fetch(`${nass.base}${url}${query}`);
+    await reply.arrayBuffer();
+    return [reply.status, reply.headers.get('content-type'), reply.headers.get('etag')];
+  };
+  assert.deepEqual(await listen('&playable=1'), [200, 'audio/flac', `"${file.id}-1"`]);
+  assert.deepEqual(await listen('&playable=aac'), [200, 'audio/mp4', `"${file.id}-1-m4a"`]);
+  // Un altro tipo di file non diventa mai un brano.
+  const note = await bea.upload('nota.txt', 'ciao');
+  assert.equal((await bea.fetch(`/files/${note.id}/content?playable=aac`)).headers.get('content-type'), 'text/plain');
 });
 
 test('wma e caf si convertono, anche in mono', { skip }, async (t) => {

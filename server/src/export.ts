@@ -2,8 +2,9 @@ import { chmodSync, chownSync, existsSync, linkSync, mkdirSync, realpathSync, rm
 import { dirname, join, sep } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { isPrivate } from './access/grants.ts';
+import { Hold } from './anchor.ts';
 import { asOwner, checkSpace, explained, inLanes, isBare, isCopy, isUnreadable, objectPath, peek, pour, Refusal, type Losses, type Progress } from './backup.ts';
-import { cleanName, nameKey, splitExt } from './core/names.ts';
+import { Names } from './core/names.ts';
 import { nearest, unplugged } from './disks.ts';
 
 // `nass esporta`: cartelle normali con i nomi veri, per usare i file senza Mind.
@@ -78,42 +79,6 @@ const contentsOf = (dataDir: string, items: Item[]): Map<string, Partial<Item>> 
     return new Map(items.flatMap(({ id }) => { const row = find.get(id); return row ? [[id, row as Partial<Item>]] : []; }));
   }));
 
-// ---------------------------------------------------------------- Nomi
-
-/** Quanto può essere lungo un nome su Linux, in byte. Un emoji ne occupa quattro. */
-const LONGEST = 255;
-
-/** Un nome che si può scrivere su qualunque disco, anche di Windows. */
-function portable(name: string): string {
-  const clean = cleanName(name).replace(/[<>:"|?*]/g, '_') || 'Senza nome';
-  return /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(clean) ? `_${clean}` : clean;
-}
-
-function shorten(stem: string, end: string): string {
-  const letters = [...new Intl.Segmenter('it', { granularity: 'grapheme' }).segment(stem)].map(({ segment }) => segment);
-  while (Buffer.byteLength(letters.join('') + end) > LONGEST) letters.pop();
-  return letters.join('').trimEnd() + end;
-}
-
-/** Sceglie nomi mai uguali nella stessa cartella, neanche per un Mac o per Windows, che non distinguono le maiuscole. */
-class Names {
-  #taken = new Set<string>();
-  #next = new Map<string, number>();
-
-  pick(folder: string, wanted: string): string {
-    const { stem, ext } = splitExt(portable(wanted));
-    const first = `${folder}/${nameKey(wanted)}`;
-    for (let n = this.#next.get(first) ?? 1; ; n++) {
-      const name = shorten(stem, `${n > 1 ? ` (${n})` : ''}${ext && `.${ext}`}`);
-      const key = `${folder}/${nameKey(name)}`;
-      if (this.#taken.has(key)) continue;
-      this.#taken.add(key);
-      this.#next.set(first, n + 1);
-      return name;
-    }
-  }
-}
-
 // ---------------------------------------------------------------- Esportazione
 
 const codeOf = (error: unknown): string => (error as NodeJS.ErrnoException).code ?? '';
@@ -147,6 +112,8 @@ function canLink(source: string, folder: string): boolean {
 }
 
 export async function exportFiles(dataDir: string, folder: string, by: 'class' | 'user', username: string | null, progress: Progress = () => {}): Promise<Exported> {
+  const hold = new Hold();
+  const pulled = (which: string) => (): Refusal => new Refusal(`Il disco di ${which} si è staccato. Ricollegalo e ripeti il comando, con una cartella nuova.`);
   try {
     checkFolder(dataDir, folder);
     const { items, placeOf, trashed } = asOwner(dataDir, () => peek(join(dataDir, 'nass.db'), (db) => plan(db, by, username)));
@@ -154,6 +121,12 @@ export async function exportFiles(dataDir: string, folder: string, by: 'class' |
       mkdirSync(folder, { recursive: true, mode: 0o700 });
       give(folder);
     }
+    hold.add(realpathSync(dataDir), pulled(dataDir));
+    hold.add(realpathSync(folder), pulled(folder));
+    const told: Progress = (...numbers) => {
+      hold.check();
+      progress(...numbers);
+    };
     const sample = items.find((item) => existsSync(objectPath(dataDir, item.object)));
     const linked = sample !== undefined && canLink(objectPath(dataDir, sample.object), folder);
     if (!linked) await checkSpace(folder, items.map((item) => item.size));
@@ -213,11 +186,12 @@ export async function exportFiles(dataDir: string, folder: string, by: 'class' |
           return;
         }
       }
-      progress(++done, items.length, (bytes += item.size), total);
+      told(++done, items.length, (bytes += item.size), total);
     };
     // Intanto il server lavora: un file salvato di nuovo ha un altro contenuto, e si va a prendere quello. Si guarda a corsie ferme, perché `asOwner` vale per tutte.
     for (let queue = items; queue.length; ) {
       await inLanes(queue, bring);
+      if (gone.length) await hold.doubt();
       const now = gone.length ? contentsOf(dataDir, gone) : new Map<string, Partial<Item>>();
       queue = [];
       for (const item of gone) {
@@ -227,13 +201,16 @@ export async function exportFiles(dataDir: string, folder: string, by: 'class' |
           continue;
         }
         if (row) result.missing.push(item.name);
-        progress(++done, items.length, (bytes += item.size), total);
+        told(++done, items.length, (bytes += item.size), total);
       }
       gone = [];
     }
     return result;
   } catch (error) {
+    if (!(error instanceof Refusal)) await hold.doubt();
     throw explained(error, folder);
+  } finally {
+    hold.close();
   }
 }
 

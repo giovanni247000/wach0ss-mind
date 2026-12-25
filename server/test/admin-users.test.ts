@@ -124,7 +124,8 @@ test('le rotte di amministrazione rispondono 403 a chi non amministra e 401 a ch
       const refused = await bea.send(method, target, method === 'GET' ? undefined : {});
       assert.deepEqual([refused.status, refused.body?.error?.message], [403, 'Serve un amministratore.'], `${method} ${target}`);
       assert.equal((await nass.stranger().send(method, target, method === 'GET' ? undefined : {})).status, 401, `${method} ${target}`);
-      if (!path.includes(':id')) break;
+      // I dischi non stanno nel database: di un id che non c'è più parla admin-disks.test.ts.
+      if (!path.includes(':id') || path.startsWith('/admin/disks/')) break;
       // Per chi amministra un id che non esiste è 404 (o 422, se prima manca qualcosa nella richiesta): mai un errore del server.
       const answer = await ada.send(method, path.replace(':id', newId()), method === 'GET' ? undefined : { grants: [], transfer_to: bea.id });
       assert.equal(answer.status, 404, `${method} ${path}`);

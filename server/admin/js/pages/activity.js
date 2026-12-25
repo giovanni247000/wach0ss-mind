@@ -1,10 +1,10 @@
-import { KINDS, sentence } from '../activity.js';
+import { KINDS, reportedAt, sentence } from '../activity.js';
 import { api } from '../api.js';
 import { once, toastError } from '../dialogs.js';
 import { h } from '../dom.js';
 import { field, menu } from '../forms.js';
 import { clock, dayTitle } from '../format.js';
-import { byName, empty, remote } from '../parts.js';
+import { byName, empty, link, remote } from '../parts.js';
 
 /** @typedef {import('../activity.js').Activity} Activity */
 
@@ -56,16 +56,24 @@ export function activity(/** @type {import('../parts.js').Page} */ page) {
 
   function list() {
     const days = Map.groupBy(entries, (entry) => dayTitle(entry.at));
+    const row = (/** @type {Activity} */ entry) => {
+      const place = reportedAt(entry);
+      return h('li', {}, h('time', { datetime: new Date(entry.at).toISOString() }, clock(entry.at)),
+        h('span', {}, sentence(entry, (id) => names.get(id)).map((piece) => (piece.strong ? h('bdi', { class: 'name' }, piece.text) : piece.text)), place && [' ', link(place, 'Apri')]));
+    };
+    const onlyReports = kind.value === 'report';
     return [
-      kind.value === 'report' && entries.length > 0 && h('p', { class: 'hint' }, 'Per aprire o eliminare ciò che è stato segnalato usa l\'app: Altro › Amministrazione › Segnalazioni.'),
-      ...[...days].map(([title, some]) => h('section', { class: 'day' }, h('h2', {}, title), h('ul', { class: 'log' }, some.map((entry) =>
-        h('li', {}, h('time', { datetime: new Date(entry.at).toISOString() }, clock(entry.at)), h('span', {}, sentence(entry, (id) => names.get(id)).map((piece) => (piece.strong ? h('bdi', { class: 'name' }, piece.text) : piece.text)))))))),
-      !entries.length && empty(person.value || kind.value ? 'Niente da mostrare con questi filtri.' : 'Non è ancora successo nulla.'),
-      cursor && h('div', { class: 'actions' }, button),
+      onlyReports && entries.length > 0 && h('p', { class: 'hint' }, 'Apri ciò che è stato segnalato: se non deve stare lì, puoi eliminarlo.'),
+      ...[...days].map(([title, some]) => h('section', { class: 'day' }, h('h2', {}, title), h('ul', { class: 'log' }, some.map(row)))),
+      !entries.length && (onlyReports && !person.value ? empty('Nessuna segnalazione. Chi trova qualcosa che non dovrebbe esserci sceglie “Segnala a chi amministra”, e tu lo leggi qui.')
+        : empty(person.value || kind.value ? 'Niente da mostrare con questi filtri.' : 'Non è ancora successo nulla.')),
+      cursor && foot,
     ];
   }
 
   const button = h('button', { type: 'button', id: 'altre', onclick: () => void more() }, 'Mostra le precedenti');
+  // Sempre lo stesso: il pulsante non deve lasciare la pagina, con il fuoco, prima che `swap` guardi dov'è.
+  const foot = h('div', { class: 'actions' }, button);
   const more = () => once(button, async () => {
     const from = cursor;
     const asked = query(from);

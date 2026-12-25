@@ -1,0 +1,75 @@
+/* Dischi: ciò che è collegato al server e a che cosa serve. */
+
+/* Una scheda per ogni disco che Mind non usa ancora: che cos'è, che cosa contiene, un pulsante */
+.disk-cards { display: grid; gap: .75rem; max-width: 64rem; margin-bottom: 1.75rem; }
+.disk-card { display: flex; flex-wrap: wrap; align-items: flex-start; gap: .75rem 1rem; padding: 1.1rem 1.25rem; border: 1px solid var(--line); border-radius: .9rem; }
+.disk-icon { flex: none; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: .75rem; background: color-mix(in srgb, var(--accent) 12%, var(--page)); color: var(--accent); }
+.disk-icon svg { width: 1.6rem; height: 1.6rem; }
+.disk-text { flex: 1 1 18rem; min-width: 0; overflow-wrap: anywhere; }
+.disk-text > .hint + p:not(.hint), .disk-text > h2 + p:not(.hint) { margin-top: .5rem; }
+.disk-text > p:not(.hint) + p { margin-top: .25rem; }
+.disk-card > .actions { gap: .35rem; }
+
+/* Un lavoro: a che punto è, o com'è finito */
+.disk-work { display: flex; gap: .9rem; }
+.disk-work > * + * { margin-top: 0; }
+.disk-work > svg { flex: none; width: 1.5rem; height: 1.5rem; color: var(--accent); }
+.disk-work.warn > svg { color: var(--warn); }
+.disk-told { flex: 1; min-width: 0; }
+.disk-told > * + * { margin-top: .6rem; }
+.disk-told > .actions { margin-top: 1rem; }
+.disk-point { font-variant-numeric: tabular-nums; }
+.bar.disk-meter { position: relative; height: .6rem; }
+.disk-steps { display: flex; flex-wrap: wrap; gap: .4rem 1.25rem; list-style: none; color: var(--soft); font-size: .9375rem; }
+.disk-steps li { display: flex; align-items: center; gap: .45rem; }
+.disk-steps [aria-current] { color: var(--text); font-weight: 600; }
+.disk-step { display: grid; place-items: center; width: 1.4rem; height: 1.4rem; border: 1.5px solid var(--edge); border-radius: 50%; font-size: .75rem; font-weight: 600; }
+.disk-step svg { width: .85rem; height: .85rem; }
+[aria-current] > .disk-step { border-color: var(--accent); color: var(--accent); }
+[data-done] > .disk-step { border-color: var(--accent); background: var(--accent); color: var(--on); }
+
+.disk-rest { transition: opacity .3s; }
+.disk-rest[inert] { opacity: .45; }
+.disk-system { max-width: 64rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
+.section .notice { margin-bottom: 0; }
+.section .notice.warn h3 { color: var(--warn); }
+.disk-use { width: min(42rem, calc(100vw - 2rem)); }
+.disk-use .notice { margin-bottom: 0; }
+
+/* Che cosa contiene un disco */
+.disk-bar { position: sticky; top: -1.75rem; z-index: 2; display: flex; align-items: center; gap: .75rem; max-width: 64rem; min-height: 3.5rem; border-bottom: 1px solid var(--line); background: var(--page); }
+.disk-bar > .primary { flex: none; margin-left: auto; }
+.disk-entries { max-width: 64rem; }
+.disk-entries > li { border-bottom: 1px solid var(--line); }
+.disk-entry { display: flex; align-items: center; gap: .75rem; min-height: 3.1rem; padding-block: .25rem; user-select: none; -webkit-user-select: none; }
+label.disk-entry { cursor: pointer; }
+.disk-entry:hover { background: var(--side); }
+.disk-entry:has(:checked) { background: color-mix(in srgb, var(--accent) 12%, var(--page)); }
+.disk-check { flex: none; display: grid; place-items: center; align-self: stretch; width: 2.25rem; cursor: pointer; }
+.disk-check input { margin: 0; }
+.disk-name { flex: 1; min-width: 0; color: var(--text); text-decoration: none; }
+a.disk-name:hover { text-decoration: underline; }
+.disk-date, .disk-size { flex: none; color: var(--soft); font-size: .9375rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.disk-date { width: 7rem; }
+.disk-size { width: 5rem; padding-right: .5rem; text-align: right; }
+
+@media (max-width: 56rem) {
+  .disk-bar { top: 0; }
+}
+@media (max-width: 40rem) {
+  .disk-card { padding: 1rem; }
+  .disk-card > .actions { flex-basis: 100%; }
+  .disk-card > .actions > .primary { flex: 1; }
+  .disk-text { flex-basis: 12rem; }
+  .disk-date { display: none; }
+  .disk-size { width: auto; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* Le notizie arrivano ogni due secondi: in mezzo la barra scorre */
+  .disk-meter i { transition: width 2s linear; }
+  .disk-meter[data-waiting] i { width: 30%; animation: disk-wait 1.6s ease-in-out infinite alternate; transition: none; }
+  @keyframes disk-wait { from { transform: translateX(-20%); } to { transform: translateX(255%); } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .disk-meter[data-waiting] i { width: 100%; opacity: .35; }
+}

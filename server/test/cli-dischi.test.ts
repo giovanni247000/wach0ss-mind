@@ -20,7 +20,7 @@ const on = (path: string): Mount | null => covering(path, all);
 
 test('di ogni cartella si sa su quale disco sta', () => {
   assert.equal(all.length, 8);
-  assert.deepEqual(on('/mnt/disco/nass'), { point: '/mnt/disco', type: 'ext4', source: '/dev/sda1', device: '8:1' });
+  assert.deepEqual(on('/mnt/disco/nass'), { point: '/mnt/disco', type: 'ext4', source: '/dev/sda1', device: '8:1', isReadOnly: false });
   assert.equal(on('/mnt/disco')!.source, '/dev/sda1');
   assert.equal(on('/mnt/discoteca')!.point, '/', 'un nome che comincia uguale non basta');
   assert.equal(on('/media/pi/CHIAVETTA BLU/copia')!.type, 'exfat', 'gli spazi sono scritti in ottale');
@@ -28,7 +28,15 @@ test('di ogni cartella si sa su quale disco sta', () => {
   assert.equal(on('/var/lib/nass')!.source, '/dev/mmcblk0p2');
   assert.equal(covering('/x', []), null);
   // Un disco collegato sopra un altro lo nasconde.
-  assert.equal(covering('/mnt/disco/x', [...all, { point: '/mnt/disco', type: 'xfs', source: '/dev/sdz1', device: '9:9' }])!.type, 'xfs');
+  assert.equal(covering('/mnt/disco/x', [...all, { point: '/mnt/disco', type: 'xfs', source: '/dev/sdz1', device: '9:9', isReadOnly: false }])!.type, 'xfs');
+});
+
+test('un disco che ha dato un errore si può solo leggere, e si vede', () => {
+  const one = (point: string, disk: string): boolean => parseMounts(`41 27 8:1 / /mnt/disco ${point} shared:22 - ext4 /dev/sda1 ${disk}\n`)[0]!.isReadOnly;
+  assert.equal(one('rw,noatime', 'rw,errors=remount-ro'), false);
+  assert.equal(one('ro,noatime', 'rw,errors=remount-ro'), false, 'chiuso solo per questo servizio');
+  assert.equal(one('rw,noatime', 'ro,errors=remount-ro'), true);
+  assert.equal(one('rw,noatime', 'rw,emergency_ro'), true, 'come lo dice Linux dalla versione 6.15');
 });
 
 test('una cartella senza il suo disco si riconosce, e non ci si scrive', () => {
@@ -45,7 +53,7 @@ test('una cartella senza il suo disco si riconosce, e non ci si scrive', () => {
 });
 
 test('per i dati servono dischi che reggono un\'interruzione di corrente', () => {
-  const look = (type: string): string | null => unfit('/mnt/x', { point: '/mnt/x', type, source: '/dev/sda1', device: '8:1' });
+  const look = (type: string): string | null => unfit('/mnt/x', { point: '/mnt/x', type, source: '/dev/sda1', device: '8:1', isReadOnly: false });
   for (const type of ['ext4', 'ext3', 'btrfs', 'xfs', 'zfs', 'f2fs', 'overlay', 'tmpfs']) assert.equal(look(type), null, type);
   assert.match(look('vfat')!, /formato FAT:/);
   assert.match(look('exfat')!, /formato exFAT:.*ext4/);
@@ -56,7 +64,7 @@ test('per i dati servono dischi che reggono un\'interruzione di corrente', () =>
 });
 
 test('si avvisa se ciò che si scrive non dura', () => {
-  const look = (type: string): string | null => fleeting('/dati', { point: '/', type, source: type, device: '0:1' });
+  const look = (type: string): string | null => fleeting('/dati', { point: '/', type, source: type, device: '0:1', isReadOnly: false });
   assert.match(look('overlay')!, /contenitore.*volume/);
   assert.match(look('tmpfs')!, /prossimo riavvio/);
   assert.equal(look('ext4'), null);
@@ -86,7 +94,7 @@ test('due partizioni dello stesso disco non sono due dischi', () => {
   make('usb2/sdb/sdb1', '8:17', { isPartition: true });
   make('virtual/dm-0', '254:0', { over: ['usb1/sda/sda2'] });
   make('virtual/dm-1', '254:1', { over: ['virtual/dm-0'] });
-  const behind = (source: string, device: string, type = 'ext4'): string => diskBehind({ point: '/x', type, source, device }, sys);
+  const behind = (source: string, device: string, type = 'ext4'): string => diskBehind({ point: '/x', type, source, device, isReadOnly: false }, sys);
   const sda = behind('/dev/sda1', '8:1');
   assert.ok(sda.endsWith('usb1/sda'), sda);
   assert.equal(behind('/dev/sda2', '8:2'), sda);

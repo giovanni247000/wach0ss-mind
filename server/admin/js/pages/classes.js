@@ -1,4 +1,4 @@
-import { api, ApiError } from '../api.js';
+import { api, ApiError, keyring } from '../api.js';
 import { AREAS, PALETTE, PLACEHOLDERS, SCOPES, afterMoving, contents, destinations, hidesItems, isWider, scopeChange, scopeNote, templateExample, templateProblem } from '../classes.js';
 import { ask, toast, toastError } from '../dialogs.js';
 import { h, swap } from '../dom.js';
@@ -6,7 +6,7 @@ import { choice, colorField, field, form, iconField, menu, saveBar, valid } from
 import { compare, counted } from '../format.js';
 import { NOTHING, grantOf, putGrant, sameGrant } from '../grants.js';
 import { Edits, levelGuide, levelList, levelMenu } from '../levels.js';
-import { avatar, badge, empty, readRights, remote, section } from '../parts.js';
+import { avatar, tile, empty, readRights, remote, section } from '../parts.js';
 import { sortable } from '../sortable.js';
 
 /** @typedef {import('../parts.js').Page} Page */
@@ -39,7 +39,7 @@ export function classes(/** @type {Page} */ page) {
   function areaSection(/** @type {Area} */ area, /** @type {AdminClass[]} */ items) {
     const list = h('ul', { class: 'rows' }, items.map((klass) => h('li', { class: 'sortable', 'data-id': klass.id },
       h('button', { type: 'button', class: 'grip', id: `sposta-${klass.id}`, 'aria-label': `Sposta ${klass.name}: frecce su e giù`, title: 'Trascina per cambiare l\'ordine' }),
-      h('a', { class: 'row', id: `classe-${klass.id}`, href: `#/classi/${klass.id}` }, badge(klass), h('span', { class: 'row-text' }, h('span', { class: 'row-name' }, klass.name), h('span', { class: 'hint' }, scopeNote(klass))),
+      h('a', { class: 'row', id: `classe-${klass.id}`, href: `#/classi/${klass.id}` }, tile(klass), h('span', { class: 'row-text' }, h('span', { class: 'row-name' }, klass.name), h('span', { class: 'hint' }, scopeNote(klass))),
         h('span', { class: 'number' }, contents(klass))))));
     sortable(list, (ids, moved, changed) => {
       if (!changed) return view.redraw();
@@ -47,7 +47,7 @@ export function classes(/** @type {Page} */ page) {
       spoken.textContent = `${items.find((klass) => klass.id === moved.dataset['id'])?.name}, posizione ${ids.indexOf(moved.dataset['id'] ?? '') + 1} di ${ids.length}`;
       queue = queue.then(() => api.put('/admin/classes/order', { area, ids })).catch(toastError).then(() => (--waiting ? undefined : view.load()));
     });
-    return section(AREAS[area].title, area === 'files' ? 'Un file ne ha una o più. L\'ordine è quello che tutti vedono nell\'app.' : 'Un appuntamento ne ha una sola, che gli dà il colore.',
+    return section(AREAS[area].title, area === 'files' ? 'Un file ne ha una o più. L\'ordine è quello che vedono tutti.' : 'Un appuntamento ne ha una sola, che gli dà il colore.',
       items.length ? list : empty('Non ce n\'è ancora nessuna.'), h('div', { class: 'actions' }, h('a', { class: 'button', id: `nuova-${area}`, href: `#/classi/nuova?area=${area}` }, 'Nuova classe')));
   }
   page.body.append(view.element, spoken);
@@ -79,7 +79,11 @@ function identity({ area, draft, saved, userName, onchange }) {
     type: 'button', title: about,
     onclick: () => {
       const { input } = template;
-      input.setRangeText(token, input.selectionStart ?? input.value.length, input.selectionEnd ?? input.value.length, 'end');
+      const [from, to] = [input.selectionStart ?? input.value.length, input.selectionEnd ?? input.value.length];
+      // Come nell'app: uno spazio lo separa dalle parole e dai segnaposto che ha accanto.
+      const before = /[\p{L}\p{N}}]$/u.test(input.value.slice(0, from)) ? ' ' : '';
+      const after = /^[\p{L}\p{N}{]/u.test(input.value.slice(to)) ? ' ' : '';
+      input.setRangeText(before + token + after, from, to, 'end');
       input.focus();
       template.problem('');
       set({ name_template: input.value.trim() || null });
@@ -87,7 +91,7 @@ function identity({ area, draft, saved, userName, onchange }) {
   }, token)));
 
   function draw() {
-    swap(preview, badge(draft), h('span', { class: 'row-text' }, h('span', { class: 'row-name' }, draft.name || 'Nuova classe'), h('span', { class: 'hint' }, scopeNote({ area, scope: draft.scope }))));
+    swap(preview, tile(draft), h('span', { class: 'row-text' }, h('span', { class: 'row-name' }, draft.name || 'Nuova classe'), h('span', { class: 'hint' }, scopeNote(draft))));
     const wrong = draft.name_template ? templateProblem(draft.name_template) : '';
     example.textContent = !draft.name_template ? 'Senza modello ogni file tiene il suo nome.' : wrong || `Esempio: ${templateExample(draft.name_template, { className: draft.name || 'Nuova classe', userName })}`;
     consequence.textContent = saved ? scopeChange(area, saved.scope, draft.scope) : '';
@@ -98,7 +102,7 @@ function identity({ area, draft, saved, userName, onchange }) {
     scope,
     fields: [name, description, scope, ...(area === 'files' ? [template] : [])],
     elements: [
-      section('Aspetto', 'Colore e icona sono ciò che si riconosce a colpo d\'occhio, in tutta l\'app.', preview, name.element, colorField({ value: draft.color, onpick: (color) => set({ color }) }), iconField({ value: draft.icon, onpick: (icon) => set({ icon }) }), description.element),
+      section('Aspetto', 'Colore e icona sono ciò che si riconosce a colpo d\'occhio, dappertutto.', preview, name.element, colorField({ value: draft.color, onpick: (color) => set({ color }) }), iconField({ value: draft.icon, onpick: (icon) => set({ icon }) }), description.element),
       section('Riservatezza', null, scope.element, consequence),
       area === 'files' && section('Nome dei file', null, template.element, tokens, example),
     ],
@@ -123,6 +127,8 @@ function creation(/** @type {Page} */ page, /** @type {Area} */ area, /** @type 
   /** @type {Identity} */
   const draft = { name: '', color: (PALETTE.find(([hex]) => !used.has(hex)) ?? PALETTE[0])[0], icon: area === 'files' ? 'document' : 'calendar', description: '', scope: 'shared', name_template: null };
   let done = false;
+  /** Se la risposta si perde e si riprova, il server rende la stessa classe, e i permessi si salvano. */
+  const keyFor = keyring();
   /** @type {Map<string, Grant>} */
   const picked = new Map();
   const people = users.filter((user) => user.role === 'member');
@@ -166,7 +172,8 @@ function creation(/** @type {Page} */ page, /** @type {Area} */ area, /** @type 
     fields: look.fields, submit: 'Crea classe',
     send: async () => {
       const each = mode.value === 'custom';
-      const klass = await api.post('/admin/classes', { area, ...draft, default_grant: each ? NOTHING : grantOf(mode.value) });
+      const body = { area, ...draft, default_grant: each ? NOTHING : grantOf(mode.value) };
+      const klass = await api.post('/admin/classes', body, { key: keyFor(body) });
       done = true;
       const grants = people.map((user) => ({ user_id: user.id, ...(picked.get(user.id) ?? grantOf('contribute')) })).filter((grant) => grant.view);
       try {
@@ -258,7 +265,9 @@ function editing(/** @type {Page} */ page, /** @type {AdminClass} */ saved, /** 
       const sendGrants = () => edits.save(({ userId, grant }) => putGrant(saved.grants, 'user_id', userId, grant));
       const sendClass = async () => {
         const changes = patch();
-        if (Object.keys(changes).length) Object.assign(saved, await api.patch(`/admin/classes/${saved.id}`, changes));
+        if (!Object.keys(changes).length) return;
+        const now = await api.patch(`/admin/classes/${saved.id}`, changes);
+        Object.assign(saved, Object.fromEntries(Object.keys(changes).map((name) => [name, now[name]])));
       };
       try {
         // Neanche per un istante qualcuno deve vedere più di quanto si sta scegliendo: se la classe si apre, prima i permessi; se si chiude, prima la classe.

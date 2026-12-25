@@ -1,4 +1,4 @@
-// Un server finto che rispetta docs/API.md per le sole rotte che usa il pannello: tiene nota di ogni richiesta e sa rifiutare, tacere e cadere a comando.
+// Un server finto che rispetta docs/API.md per le sole rotte che usa l'amministrazione: tiene nota di ogni richiesta e sa rifiutare, tacere e cadere a comando.
 // Rifiuta ciò che il contratto non prevede, così una richiesta sbagliata si nota subito.
 import { KINDS } from '../src/admin/activity-routes.ts';
 
@@ -87,6 +87,10 @@ export class FakeServer {
   signal(topics: string[], origin = 'altra-sessione'): void {
     for (const stream of this.#streams) stream.enqueue(new TextEncoder().encode(`event: change\ndata: ${JSON.stringify({ topics, origin })}\n\n`));
   }
+  /** Il server sta per fermarsi, e dice perché. */
+  leave(away: 'disk' | 'disk_error'): void {
+    for (const stream of this.#streams) stream.enqueue(new TextEncoder().encode(`event: away\ndata: ${JSON.stringify({ topics: [], origin: null, away })}\n\n`));
+  }
   dropStreams(): void {
     for (const stream of this.#streams) stream.close();
     this.#streams.clear();
@@ -107,7 +111,11 @@ export class FakeServer {
     const token = new Headers(options.headers).get('Authorization')?.replace('Bearer ', '') ?? '';
     try {
       const at = this.traps.findIndex(({ match }) => `${method} ${path}`.startsWith(match));
-      if (at >= 0) await this.traps.splice(at, 1)[0]!.work();
+      if (at >= 0) {
+        await this.traps.splice(at, 1)[0]!.work();
+        // Come una richiesta vera, interrotta nel frattempo.
+        options.signal?.throwIfAborted();
+      }
       const result = this.#answer(method, new URL(path, 'http://x'), body, token, options.signal ?? undefined);
       if (result instanceof Response) return result;
       return result === undefined ? new Response(null, { status: 204 }) : Response.json(structuredClone(result));
@@ -141,11 +149,22 @@ export class FakeServer {
       if (this.passwords.get(me.id) !== body.current_password) throw new Refusal(401, 'invalid_credentials', 'La password attuale non è corretta.');
       return void this.passwords.set(me.id, body.new_password);
     }
+    if (route === 'GET /me/sessions') {
+      const now = Date.now();
+      return { items: [{ id: `sessione-${token}`, device_name: 'Safari su Mac', platform: 'web', app_version: null, created_at: now, last_used_at: now, last_ip: '192.168.1.50', current: true }] };
+    }
+    // L'archivio, il calendario e la musica qui sono vuoti: le loro pagine si provano contro il server vero (web-real.ts).
+    if (route === 'GET /files/summary') return { total: 0, unplaced: 0, unclassified: 0, by_class: {}, by_kind: {}, trash: 0 };
+    if (/^GET \/(files|folders|trash|playlists|calendar\/(occurrences|invites|search)|music\/(tracks|albums|artists))$/.test(route)) return { items: [], next_cursor: null };
     if (me['role'] !== 'admin') throw new Refusal(403, 'forbidden', 'Serve un amministratore.');
     if (route === 'DELETE /trash') return void (this.stats.trash = { count: 0, bytes: 0 });
     const [, area, kind, id, action] = url.pathname.split('/');
     if (area !== 'admin') throw new Error(`rotta non prevista: ${route}`);
     if (route === 'GET /admin/stats') return this.stats;
+    if (route === 'GET /admin/disks') {
+      const { last_backup_at, nightly_backup } = this.stats.server;
+      return { available: false, reason: 'system', held: this.stats.files, copy: null, last_backup_at, nightly_backup };
+    }
     if (route === 'GET /admin/connection') return { addresses: this.#addresses(), fingerprint: FINGERPRINT, pair_link: `nass://pair?h=192.168.1.20:8443&fp=${FINGERPRINT}&n=Casa` };
     if (route === 'GET /admin/qr') {
       if (!/^(nass|https):\/\//.test(query.get('data') ?? '')) throw invalid({ data: 'Link non valido.' });

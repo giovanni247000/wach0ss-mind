@@ -476,7 +476,7 @@ test('l\'unica persona cancella il server: non resta nulla, tranne l\'identità,
   }
 
   const nobody = nass.stranger();
-  assert.deepEqual(await nobody.ok(200, 'GET', '/info'), { product: 'nass', api: 1, version: '1.0.0', server_id, name: 'Mind', needs_setup: true });
+  assert.deepEqual(await nobody.ok(200, 'GET', '/info'), { product: 'nass', api: 1, version: '1.1.0', server_id, name: 'Mind', needs_setup: true });
   assert.deepEqual([settings.get('trash_days'), settings.get('allow_unclassified'), settings.get('remote_address')], [30, true, null]);
   assert.deepEqual(code(await nobody.post('/auth/login', { username: 'ada', password: PASSWORD, device: DEVICE })), [409, 'setup_required']);
   const setup_code = /usa il codice ([0-9A-Z]{4}-[0-9A-Z]{4})\n/.exec(written.join(''))?.[1];

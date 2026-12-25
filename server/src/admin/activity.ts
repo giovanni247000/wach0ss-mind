@@ -9,10 +9,11 @@ export type Action =
   | 'event.create' | 'event.update' | 'event.delete' | 'playlist.create' | 'playlist.delete'
   | 'user.create' | 'user.update' | 'user.grants' | 'user.invite' | 'user.delete'
   | 'class.create' | 'class.update' | 'class.grants' | 'class.delete' | 'settings.update'
+  | 'disk.archive' | 'disk.adopt' | 'disk.backup' | 'disk.no_backup' | 'disk.import' | 'disk.cleanup'
   | 'report.file' | 'report.event' | 'report.playlist';
 
 export interface Target {
-  type: 'file' | 'event' | 'playlist' | 'user' | 'class';
+  type: 'file' | 'event' | 'playlist' | 'user' | 'class' | 'disk';
   id: string;
   name: string;
 }
@@ -60,6 +61,7 @@ function isSecret(ctx: Ctx, target: Target): boolean {
     playlist: 'SELECT NOT shared AS secret FROM playlists WHERE id = ?',
     user: null,
     class: null,
+    disk: null,
   }[target.type];
   return query !== null && ctx.db.get<{ secret: number }>(query, target.id)?.secret !== 0;
 }

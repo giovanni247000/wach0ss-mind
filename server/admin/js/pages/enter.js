@@ -1,10 +1,11 @@
 import { ApiError, api, session } from '../api.js';
 import { STARTERS, emoji } from '../classes.js';
 import { h, swap } from '../dom.js';
-import { choice, field, form, newPassword } from '../forms.js';
+import { choice, field, form, newPassword, toggle } from '../forms.js';
 import { shortCode } from '../format.js';
 import { codeText, notice, qr } from '../parts.js';
 import { proposeUsername, usernameProblem } from '../people.js';
+import { secret } from '../profile/passwords.js';
 
 // Prima di entrare: l'accesso e la prima configurazione.
 
@@ -15,36 +16,40 @@ export function device(/** @type {string} */ agent = navigator.userAgent) {
   return { name: system ? `${browser} su ${system}` : browser, platform: 'web', app_version: null };
 }
 
-const frame = (/** @type {import('../dom.js').Child[]} */ ...children) => h('main', { class: 'gate' }, h('img', { src: '/icon.png', alt: '', width: 56, height: 56 }), ...children);
+export const frame = (/** @type {import('../dom.js').Child[]} */ ...children) => h('main', { class: 'gate' }, h('img', { src: '/icon.png', alt: '', width: 56, height: 56 }), ...children);
+
+/** Se ricordarsi di chi entra. Spento: un computer spesso è di più persone. */
+export const stayToggle = () => toggle({ name: 'stay', label: 'Resta collegato su questo computer', about: 'Conviene se lo usi solo tu. Altrimenti l\'accesso finisce quando chiudi la scheda.' });
 
 /**
  * L'accesso.
- * @param {{ name: string, message: string, onenter: () => void }} options `message` dice perché ci si ritrova qui
+ * @param {{ name: string, message: string, onenter: () => void, oninvite: () => void, signal: AbortSignal }} options `message` dice perché ci si ritrova qui
  */
-export function login({ name, message, onenter }) {
+export function login({ name, message, onenter, oninvite, signal }) {
   document.title = `Accedi · ${name}`;
   const username = field({ name: 'username', label: 'Nome utente', autocomplete: 'username', autocapitalize: 'none', spellcheck: 'false', maxlength: 64, check: (value) => (value.trim() ? '' : 'Scrivi il tuo nome utente.') });
-  const password = field({ name: 'password', label: 'Password', type: 'password', autocomplete: 'current-password', maxlength: 200, check: (value) => (value ? '' : 'Scrivi la password.') });
+  const password = secret({ name: 'password', label: 'Password', missing: 'Scrivi la password.', signal });
+  const stay = stayToggle();
   return { focus: username.focus, element: frame(
     h('h1', {}, name),
     message && notice('info', h('p', { role: 'status' }, message)),
     form({
-      fields: [username, password], submit: 'Accedi',
+      fields: [username, password], submit: 'Accedi', actions: [h('button', { type: 'button', onclick: oninvite }, 'Ho un codice d\'invito')],
       send: async () => {
         const { token } = await api.post('/auth/login', { username: username.value.trim().toLowerCase(), password: password.value, device: device() });
-        session.start(token);
+        session.start(token, stay.value);
         onenter();
       },
-    }, username.element, password.element),
+    }, username.element, password.element, stay.element),
     h('details', {}, h('summary', {}, 'Non riesco a entrare'),
-      h('p', {}, 'Chi ha un invito lo apre con l\'app Wach0ss - Mind sull\'iPhone, e lì sceglie la password.'),
-      h('p', {}, 'Chi ha dimenticato la password chiede un nuovo invito a chi amministra il server.'),
-      h('p', {}, 'Chi amministra il server può scrivere sul computer dove gira: ', h('code', {}, 'nass invito nome-utente'))),
+      h('p', {}, 'La prima volta serve un invito di chi gestisce il server: lo apri qui con “Ho un codice d\'invito”, o nell\'app Wach0ss - Mind sull\'iPhone, e scegli la tua password.'),
+      h('p', {}, 'Se hai dimenticato la password chiedi un nuovo invito: ne scegli una nuova e ritrovi tutto com\'era. Un invito dura 7 giorni e si usa una volta sola.'),
+      h('p', {}, 'Se il server lo gestisci tu, scrivi nel suo terminale: ', h('code', {}, 'nass invito nome-utente'))),
   ) };
 }
 
 /**
- * La prima configurazione, in tre passi. Finisce collegando l'iPhone.
+ * La prima configurazione, in tre passi. Finisce dicendo da dove si comincia: da qui, e volendo dall'iPhone.
  * @param {{ onenter: () => void, onlate: (message: string) => void, signal: AbortSignal }} options `onlate` se nel frattempo l'ha fatta qualcun altro
  */
 export function setup({ onenter, onlate, signal }) {
@@ -123,20 +128,20 @@ export function setup({ onenter, onlate, signal }) {
     await connect();
   }
 
-  /** Il server è pronto: manca solo l'iPhone. */
+  /** Il server è pronto. Da qui si può già fare tutto; l'iPhone è in più. */
   async function connect() {
     const heading = h('h1', { tabindex: -1 }, 'Il server è pronto');
-    const go = h('button', { type: 'button', class: 'primary', onclick: onenter }, 'Vai al pannello');
-    const details = h('div');
-    place.replaceChildren(heading, details, h('div', { class: 'actions' }, go));
+    const phone = h('div', { class: 'group' });
+    place.replaceChildren(heading, h('p', {}, 'File, calendario, musica e gestione del server: puoi usare tutto da qui, nel browser.'),
+      h('div', { class: 'actions' }, h('button', { type: 'button', class: 'primary', onclick: onenter }, 'Comincia')), phone);
     heading.focus();
     try {
       const { fingerprint, pair_link } = await api.get('/admin/connection', signal);
-      swap(details, h('p', {}, 'Ora collega il tuo iPhone: installa Wach0ss - Mind dall\'App Store, tocca “Collega il mio server” e inquadra questo codice.'),
+      swap(phone, h('h2', {}, 'Anche sull\'iPhone'), h('p', {}, 'Installa Wach0ss - Mind dall\'App Store, tocca “Collega il mio server” e inquadra questo codice. Lo ritrovi in Panoramica.'),
         qr(pair_link, 'Codice QR per collegare l\'app a questo server', signal),
         h('p', {}, 'Se scrivi l\'indirizzo a mano, l\'app mostra un codice di sicurezza. Deve essere questo:'), codeText(shortCode(fingerprint)));
     } catch (error) {
-      if (!signal.aborted) swap(details, h('p', {}, 'Per collegare l\'iPhone trovi il codice QR nel pannello, in Panoramica.'));
+      if (!signal.aborted) swap(phone, h('p', {}, 'Per usarlo anche dall\'iPhone trovi il codice QR in Panoramica.'));
       if (!(error instanceof ApiError)) console.error(error);
     }
   }

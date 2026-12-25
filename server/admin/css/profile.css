@@ -1,0 +1,56 @@
+/* Il proprio profilo, le password, i dispositivi, l'invito. */
+
+.identity { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.5rem; max-width: 64rem; padding-bottom: 1.75rem; }
+.identity > div:first-of-type { flex: 1 1 14rem; min-width: 0; }
+.identity h2 { font-size: 1.375rem; overflow-wrap: anywhere; }
+.identity .facts, .identity .hint { margin-top: .4rem; }
+.identity .facts { gap: .1rem 1.25rem; }
+.identity .avatar, .face .avatar { width: 4.5rem; height: 4.5rem; font-size: 1.625rem; }
+.face { display: grid; justify-items: center; }
+.profile .figure { font-size: 1.5rem; }
+.profile .bar { max-width: 34rem; }
+/* `--warn` è fatto per i testi: qui serve proprio l'arancione. */
+.nearly-full { background: color-mix(in srgb, var(--warn), #ff8c1a 60%); }
+
+.devices h3 { margin-top: 1.5rem; }
+.devices .row { min-height: 3.5rem; }
+:is(.devices, .farewell) .row { padding-inline: 0; }
+.devices > .rows:first-child .row { min-height: 0; padding-block: 0; }
+.devices .row svg { width: 1.5rem; height: 1.5rem; color: var(--soft); }
+.devices .device-facts { display: flex; flex-wrap: wrap; gap: 0 1.25rem; }
+.devices .devices-all { margin-left: -.6rem; }
+
+/* Una password, con l'occhio per rileggerla */
+.secret { position: relative; }
+.secret input { padding-right: 3rem; }
+.secret .icon-button { position: absolute; inset: 0 0 0 auto; }
+/* Il nome utente accanto a una password: si legge, e serve a chi le conserva per noi */
+:is(.gate, .slim) input[readonly] { background: var(--side); }
+/* Finita la prima configurazione: prima si comincia, poi c'è anche il telefono */
+.gate .actions + .group { margin-top: 2.25rem; }
+.strength { display: flex; align-items: center; gap: .6rem; }
+.strength-bar { flex: none; display: flex; gap: 3px; }
+.strength-bar i { width: 1.25rem; height: .3rem; border-radius: 2px; background: var(--line); }
+.strength[data-level=none] .strength-bar { display: none; }
+.strength[data-level=weak] { color: var(--warn); }
+.strength[data-level=weak] i:first-child { background: var(--warn); }
+.strength[data-level=fair] i:not(:last-child), .strength[data-level=strong] i { background: var(--accent); }
+.strength[data-level=strong] { color: var(--accent); }
+.clock { font-variant-numeric: tabular-nums; }
+
+.invite-computer { max-width: 44rem; padding-top: .75rem; }
+.invite-computer .command code { background: var(--side); }
+
+/* Finestre con un modulo dentro */
+.slim { width: min(27rem, calc(100vw - 2rem)); }
+.pairing { width: min(46rem, calc(100vw - 2rem)); }
+.slim form > * + *, .farewell form > * + *, .farewell > div > * + * { margin-top: 1.1rem; }
+.farewell h3:focus, .pairing p:focus { outline: 0; }
+
+.more + .more { margin-top: .75rem; }
+.more[open] + .more { margin-top: 1.75rem; }
+.more > * + * { margin-top: .9rem; }
+.more p + p { margin-top: .5rem; }
+.answers dt { font-weight: 550; }
+.answers dd { max-width: 44rem; }
+.answers dd + dt { margin-top: 1rem; }

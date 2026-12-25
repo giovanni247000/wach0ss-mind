@@ -1,19 +1,33 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { chownSync, closeSync, createReadStream, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
+import { closeSync, constants, existsSync, lchownSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
 import { open, readdir, rename, rm, stat, statfs, writeFile } from 'node:fs/promises';
-import { basename, dirname, join, sep } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { Worker } from 'node:worker_threads';
+import { Hold, type Anchor } from './anchor.ts';
 import type { Ctx } from './core/context.ts';
-import { isBroken } from './core/errors.ts';
+import { canWrite, placeOf, truly } from './core/db.ts';
+import { codeOf, DAMAGE, isBroken } from './core/errors.ts';
 import { isId } from './core/ids.ts';
 import { SCHEMA_VERSION } from './core/schema.ts';
 import { nearest, unplugged } from './disks.ts';
 
-// Copie di sicurezza: quella del solo database, ogni notte, e quella intera su un altro disco, con `nass copia` e `nass ripristina`.
+// Copie di sicurezza: quella del solo database, ogni notte, e rimetterne una con `nass ripristina`. Quella intera, su un altro disco, è in copy.ts.
+
+/** Lo stesso motivo per la pagina «Dischi», che ha parole sue: un codice e i suoi numeri. */
+export interface Trouble {
+  code: string;
+  [detail: string]: unknown;
+}
 
 /** Un motivo per non fare ciò che è stato chiesto: `message` è già scritto per chi ha dato il comando. */
-export class Refusal extends Error {}
+export class Refusal extends Error {
+  readonly reason: Trouble | null;
+  constructor(message: string, { reason = null, cause }: { reason?: Trouble | null; cause?: unknown } = {}) {
+    super(message, { cause });
+    this.reason = reason;
+  }
+}
 
 /** Quanti file sono pronti e quanti sono in tutto, e lo stesso in byte. */
 export type Progress = (files: number, ofFiles: number, bytes: number, ofBytes: number) => void;
@@ -80,10 +94,13 @@ export async function dailyBackup(ctx: Ctx): Promise<void> {
   }
 }
 
+/** Un database da leggere e basta. */
+const reading = (path: string): DatabaseSync => new DatabaseSync(placeOf(path), { readOnly: true, timeout: 5000 });
+
 /** Istantanea del database anche mentre il server scrive. Da un altro processo `backup()` ricomincerebbe a ogni scrittura, e può non finire mai. */
 export function snapshot(source: string, target: string): void {
   clear(target);
-  const db = new DatabaseSync(source, { timeout: 5000 });
+  const db = canWrite(dirname(source)) ? new DatabaseSync(source, { timeout: 5000 }) : reading(source);
   try {
     db.prepare('VACUUM INTO ?').run(target);
   } finally {
@@ -93,17 +110,18 @@ export function snapshot(source: string, target: string): void {
 }
 
 /** Toglie un database provvisorio rimasto da una volta che si era interrotta. */
-const clear = (path: string): void => ['', '-journal', '-wal', '-shm'].forEach((suffix) => rmSync(path + suffix, { force: true }));
+export const clear = (path: string): void => ['', '-journal', '-wal', '-shm'].forEach((suffix) => rmSync(path + suffix, { force: true }));
 
 /** Legge da un database che deve esserci già: `DatabaseSync` ne creerebbe uno vuoto. */
 export function peek<T>(path: string, read: (db: DatabaseSync) => T): T {
   if (!existsSync(path)) throw new Refusal(`Non trovo ${path}.`);
-  const db = new DatabaseSync(path, { readOnly: true, timeout: 5000 });
+  const db = reading(path);
   try {
     // Tutte le letture dello stesso istante: intanto il server lavora.
     db.exec('BEGIN');
     return read(db);
-  } catch (error) {
+  } catch (thrown) {
+    const error = truly(thrown, path);
     // Il consiglio per il database del server qui farebbe danni: si rimetterebbe quello di ieri, quando a essere rovinata è soltanto la copia.
     const folder = dirname(path);
     throw isBroken(error) && isCopy(folder) ? new Refusal(`Il database della copia in ${folder} è rovinato. Per rifarla:  nass copia ${folder}`, { cause: error }) : error;
@@ -112,7 +130,7 @@ export function peek<T>(path: string, read: (db: DatabaseSync) => T): T {
   }
 }
 
-const count = (db: DatabaseSync, table: 'files' | 'users'): number => db.prepare(`SELECT count(*) AS n FROM ${table}`).get()!['n'] as number;
+const count = (db: DatabaseSync, table: 'files' | 'users' | 'events' | 'playlists'): number => db.prepare(`SELECT count(*) AS n FROM ${table}`).get()!['n'] as number;
 
 /** Un'impostazione scritta come testo; '' se manca. */
 export function setting(db: DatabaseSync, key: string): string {
@@ -139,7 +157,7 @@ export function asOwner<T>(dataDir: string, work: () => T): T {
 
 // ---------------------------------------------------------------- I contenuti
 
-interface Item {
+export interface Item {
   object: string;
   size: number;
   sha256: string;
@@ -150,10 +168,15 @@ export const DAMAGED = '.danneggiato';
 /** Quanti file si copiano insieme: con uno solo, su tante foto piccole, il tempo se ne va ad aspettare il disco. */
 const LANES = 4;
 
-export const objectPath = (dir: string, object: string): string => join(dir, 'objects', object.slice(-2), object);
-export const sizeOf = (path: string): number | null => statSync(path, { throwIfNoEntry: false })?.size ?? null;
+/** Il nome arriva da un database: se non è uno dei nostri non diventa un percorso, che con dei «..» porterebbe fuori dalla cartella. */
+export function objectPath(dir: string, object: string): string {
+  if (!isId(object)) throw new Error(`«${object}» non è il nome di un contenuto`);
+  return join(dir, 'objects', object.slice(-2), object);
+}
+/** Null se non c'è. Un collegamento non conta come il file a cui porta: nessuno dei due lo si leggerebbe. */
+export const sizeOf = (path: string): number | null => lstatSync(path, { throwIfNoEntry: false })?.size ?? null;
 
-const itemsIn = (path: string): Item[] =>
+export const itemsIn = (path: string): Item[] =>
   peek(path, (db) => db.prepare('SELECT object, size, sha256 FROM files ORDER BY substr(object, -2), object').all() as unknown as Item[]);
 
 /** I nomi che stanno in `objects/`, compresi quelli provvisori e danneggiati. Ciò che non comincia con un id non è nostro. */
@@ -170,7 +193,7 @@ export function lostObjects(dataDir: string): string[] {
   return days.flatMap((day) => readdirSync(join(root, day)).filter(isId).map((id) => join(root, day, id)));
 }
 
-async function syncDir(path: string): Promise<void> {
+export async function syncDir(path: string): Promise<void> {
   const dir = await open(path, 'r');
   try {
     await dir.sync();
@@ -183,7 +206,7 @@ async function syncDir(path: string): Promise<void> {
 }
 
 /** Rende definitivo un file provvisorio: prima i dati al sicuro sul disco, poi il nome. */
-async function settle(tmp: string, target: string): Promise<void> {
+export async function settle(tmp: string, target: string): Promise<void> {
   const file = await open(tmp, 'r+');
   try {
     await file.sync();
@@ -194,18 +217,65 @@ async function settle(tmp: string, target: string): Promise<void> {
   await syncDir(dirname(target));
 }
 
-/** Copia un file e dice l'impronta di ciò che ha letto. Alla fine i dati sono al sicuro sul disco. Con `wx` non sostituisce mai un file che c'è già. */
-export async function pour(source: string, target: string, flags: 'w' | 'wx' = 'w'): Promise<string> {
-  const digest = createHash('sha256');
-  const file = await open(target, flags, 0o600);
+/**
+ * Con sudo si leggono cartelle di cui è padrone un altro utente: mai attraverso un collegamento, che potrebbe portare a qualunque file del computer, e senza
+ * restare ad aspettare ciò che non è un file.
+ */
+const READ = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+const WRITE = { w: constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, wx: constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL };
+
+/** Ciò che contiene un file, un pezzo alla volta. */
+async function* chunksOf(path: string): AsyncGenerator<Buffer> {
   try {
-    for await (const chunk of createReadStream(source, { highWaterMark: 1 << 20 })) {
+    const file = await open(path, READ);
+    yield* file.createReadStream({ highWaterMark: 1 << 20 }) as AsyncIterable<Buffer>;
+  } catch (error) {
+    // Un errore mentre si legge non dice di quale file.
+    if ((error as NodeJS.ErrnoException).syscall === 'read') Object.assign(error as object, { path });
+    throw error;
+  }
+}
+
+/** Un file piccolo, tutto insieme. */
+export function contentOf(path: string): Buffer {
+  const file = openSync(path, READ);
+  try {
+    return readFileSync(file);
+  } finally {
+    closeSync(file);
+  }
+}
+
+type OnChunk = (bytes: number) => void;
+
+/** Copia un file e dice l'impronta di ciò che ha letto. Alla fine i dati sono al sicuro sul disco. Con `wx` non sostituisce mai un file che c'è già. */
+export async function pour(source: string, target: string, flags: 'w' | 'wx' = 'w', onChunk: OnChunk = () => {}): Promise<string> {
+  const digest = createHash('sha256');
+  const file = await open(target, WRITE[flags], 0o600);
+  try {
+    for await (const chunk of chunksOf(source)) {
       digest.update(chunk);
       await file.writeFile(chunk);
+      onChunk(chunk.length);
     }
     await file.sync();
   } finally {
     await file.close();
+  }
+  return digest.digest('hex');
+}
+
+/** L'impronta di un contenuto; null se non c'è, o se il disco non riesce a leggerlo. */
+export async function digestOf(path: string, onChunk: OnChunk = () => {}): Promise<string | null> {
+  const digest = createHash('sha256');
+  try {
+    for await (const chunk of chunksOf(path)) {
+      digest.update(chunk);
+      onChunk(chunk.length);
+    }
+  } catch (error) {
+    if (!isUnreadable(error, path)) throw error;
+    return null;
   }
   return digest.digest('hex');
 }
@@ -231,22 +301,46 @@ export async function inLanes<T>(items: T[], work: (item: T) => Promise<void>): 
   if (failures.length) throw failures[0];
 }
 
-/** Porta in `to` i contenuti indicati e ne controlla l'impronta. Un nome definitivo ce l'ha solo ciò che è arrivato intero; `apart`: il resto si tiene con un altro nome. */
-async function bring(items: Item[], from: string, to: string, apart: boolean, progress: Progress): Promise<Losses> {
-  const losses: Losses = { missing: [], damaged: [] };
-  const touched = new Set<string>();
+/** Conta ciò che si fa di certi contenuti. Di uno grande si dice anche a metà. */
+export function counter(items: { size: number }[], progress: Progress): (size: number) => { pass: OnChunk; end: () => void } {
   const total = items.reduce((sum, item) => sum + item.size, 0);
   let [files, bytes] = [0, 0];
-  // Gli avanzi di una volta che si era interrotta: possono essere grandi, e lo spazio serve adesso.
-  for (const name of objectNames(to)) if (name.endsWith('.tmp')) await rm(join(to, 'objects', name.slice(24, 26), name), { force: true });
+  return (size) => {
+    let passed = 0;
+    return {
+      pass(chunk) {
+        [passed, bytes] = [passed + chunk, bytes + chunk];
+        // Quasi tutti sono un pezzo solo: di quelli basta la fine.
+        if (passed > chunk) progress(files, items.length, Math.min(bytes, total), total);
+      },
+      end() {
+        bytes += size - passed;
+        progress(++files, items.length, bytes, total);
+      },
+    };
+  };
+}
+
+/** Toglie gli avanzi di una volta che ci si era interrotti. Prima di guardare quanto spazio c'è: possono essere grandi, e quello è spazio che serve adesso. */
+export function sweep(to: string): void {
+  for (const name of objectNames(to)) if (name.endsWith('.tmp')) rmSync(join(to, 'objects', name.slice(24, 26), name), { force: true });
+}
+
+/** Porta in `to` i contenuti indicati e ne controlla l'impronta. Un nome definitivo ce l'ha solo ciò che è arrivato intero; `apart`: il resto si tiene con un altro nome. */
+export async function bring(items: Item[], from: string, to: string, apart: boolean, progress: Progress): Promise<Losses> {
+  const losses: Losses = { missing: [], damaged: [] };
+  const touched = new Set<string>();
+  const count = counter(items, progress);
+  sweep(to);
   await inLanes(items, async ({ object, size, sha256 }) => {
     const plain = objectPath(from, object);
     const target = objectPath(to, object);
     const tmp = `${target}.${process.pid}.tmp`;
+    const one = count(size);
     if (mkdirSync(dirname(target), { recursive: true, mode: 0o700 })) touched.add(dirname(dirname(target)));
     touched.add(dirname(target));
     try {
-      const intact = (await pour(existsSync(plain) ? plain : plain + DAMAGED, tmp)) === sha256;
+      const intact = (await pour(existsSync(plain) ? plain : plain + DAMAGED, tmp, 'w', one.pass)) === sha256;
       if (!intact) losses.damaged.push(object);
       await rename(tmp, intact || !apart ? target : target + DAMAGED);
     } catch (error) {
@@ -254,22 +348,30 @@ async function bring(items: Item[], from: string, to: string, apart: boolean, pr
       if (!isUnreadable(error, plain)) throw error;
       losses.missing.push(object);
     }
-    progress(++files, items.length, (bytes += size), total);
+    one.end();
   });
   // I nomi nuovi diventano definitivi qui, prima del database che ne parla.
   for (const folder of touched) await syncDir(folder);
   return losses;
 }
 
-/** Il contenuto non c'è, o il disco da cui si legge è rovinato in quel punto. Gli altri errori fermano tutto. */
+/** Il contenuto non c'è (un collegamento non lo è), o il disco da cui si legge è rovinato in quel punto. Gli altri errori fermano tutto. */
 export function isUnreadable(error: unknown, path: string): boolean {
-  const { code, syscall } = error as NodeJS.ErrnoException;
-  return (code === 'ENOENT' && !existsSync(path)) || (code === 'EIO' && syscall === 'read');
+  const { path: at = '' } = error as NodeJS.ErrnoException;
+  const code = codeOf(error);
+  return (code === 'ENOENT' && !existsSync(path)) || (['ELOOP', ...DAMAGE].includes(code) && at.startsWith(path));
+}
+
+/** Un errore capitato in una cartella tenuta aperta, con il nome che le dà chi ha dato il comando. */
+export function renamed(error: unknown, at: Anchor | null, folder: string): unknown {
+  const { path } = error as NodeJS.ErrnoException;
+  return at && path ? Object.assign(error as object, { path: path.replace(at.path, folder) }) : error;
 }
 
 /** Gli errori del disco, detti a chi ha dato il comando. */
 export function explained(error: unknown, folder: string): unknown {
-  const { code = '', path = folder } = error as NodeJS.ErrnoException;
+  const { path = folder } = error as NodeJS.ErrnoException;
+  const code = codeOf(error);
   const text: Record<string, string> = {
     ENOSPC: `Non c'è più spazio in ${folder}.`,
     EDQUOT: `Non c'è più spazio in ${folder}.`,
@@ -277,208 +379,62 @@ export function explained(error: unknown, folder: string): unknown {
     EROFS: `Il disco di ${folder} si può solo leggere.`,
     EACCES: `Non ho i permessi per ${path}. Prova con sudo.`,
     EPERM: `Non ho i permessi per ${path}. Prova con sudo.`,
-    EIO: `Il disco di ${folder} dà errori. Controlla che sia collegato bene.`,
     ENOTDIR: `${path} non è una cartella.`,
     EEXIST: `${path} non è una cartella.`,
+    ELOOP: `${path} è un collegamento: qui ci vuole il file vero.`,
+    ...Object.fromEntries(DAMAGE.map((one) => [one, `Il disco di ${folder} dà errori. Controlla che sia collegato bene.`])),
   };
-  return text[code] ? new Refusal(text[code], { cause: error }) : error;
+  const codes: Record<string, string> = { ENOSPC: 'no_space', EDQUOT: 'no_space', EROFS: 'read_only', ...Object.fromEntries(DAMAGE.map((one) => [one, 'disk_errors'])) };
+  return text[code] ? new Refusal(text[code], { reason: codes[code] ? { code: codes[code] } : null, cause: error }) : error;
 }
 
-/** Certificato e chiave: sono l'identità del server, e senza andrebbero ricollegati tutti gli iPhone. */
-async function bringIdentity(from: string, to: string): Promise<boolean> {
+/**
+ * Certificato e chiave: sono l'identità del server, e senza andrebbero ricollegati tutti gli iPhone. `as`: con quali permessi leggerli, perché da un archivio
+ * root non deve prendere ciò che il server non potrebbe leggere.
+ */
+export async function bringIdentity(from: string, to: string, as = <T>(work: () => T): T => work()): Promise<boolean> {
   for (const name of ['key.pem', 'cert.pem']) {
     const [source, target] = [join(from, 'tls', name), join(to, 'tls', name)];
-    if (!existsSync(source)) return false;
-    const bytes = readFileSync(source);
-    if (existsSync(target) && readFileSync(target).equals(bytes)) continue;
+    const bytes = as(() => (existsSync(source) ? contentOf(source) : null));
+    if (!bytes) return false;
+    if (existsSync(target) && contentOf(target).equals(bytes)) continue;
     mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
-    await writeFile(`${target}.tmp`, bytes, { mode: 0o600 });
+    // Nuovo ogni volta: al suo posto potrebbe esserci un collegamento, e la chiave finirebbe altrove.
+    await rm(`${target}.tmp`, { force: true });
+    await writeFile(`${target}.tmp`, bytes, { mode: 0o600, flag: 'wx' });
     await settle(`${target}.tmp`, target);
   }
   return true;
 }
 
-/** Si contano i blocchi interi del disco: su exFAT anche un file piccolissimo può occuparne 128 KB. */
-export async function checkSpace(folder: string, sizes: number[]): Promise<void> {
+/** Si contano i blocchi interi del disco: su exFAT anche un file piccolissimo può occuparne 128 KB. `name`: come chiamare la cartella con chi legge. */
+export async function checkSpace(folder: string, sizes: number[], name = folder): Promise<void> {
   const { bavail, bsize } = await statfs(folder);
-  const needed = sizes.reduce((sum, size) => sum + Math.ceil(size / bsize) * bsize, 64e6);
-  if (needed > bavail * bsize) throw new Refusal(`In ${folder} servono ${amount(needed)} e ce ne sono ${amount(bavail * bsize)} liberi.`);
+  const [needed, room] = [sizes.reduce((sum, size) => sum + Math.ceil(size / bsize) * bsize, 64e6), bavail * bsize];
+  if (needed > room) throw new Refusal(`In ${name} servono ${amount(needed)} e ce ne sono ${amount(room)} liberi.`, { reason: { code: 'no_space', needed, room } });
 }
 
-// ---------------------------------------------------------------- nass copia
+// ---------------------------------------------------------------- Le copie intere (copy.ts)
 
-const MARKER = 'copia.json';
-
-/** Dice di chi è la copia, a questo programma e a chi ritrova il disco tra dieci anni. */
-interface Marker {
-  nota: string;
-  server_id: string;
-  server_name: string;
-  finished_at: number | null;
-  files: number;
-  bytes: number;
-}
+/** Il biglietto che dice di chi è una copia. */
+export const MARKER = 'copia.json';
 
 /** Questa cartella è una copia, non i dati di un server. Se un server ci ha lavorato, per esempio perché l'altro disco si era rotto, non lo è più. */
 export const isCopy = (folder: string): boolean => existsSync(join(folder, MARKER)) && !isServed(join(folder, 'nass.db'));
 
-function readMarker(folder: string): Marker | null {
-  const path = join(folder, MARKER);
-  if (!existsSync(path)) return null;
-  try {
-    return JSON.parse(readFileSync(path, 'utf8')) as Marker;
-  } catch (error) {
-    throw new Refusal(`${path} non si legge, e senza non so di chi è quella copia. Scegli un'altra cartella.`, { cause: error });
-  }
-}
-
-async function writeMarker(folder: string, marker: Omit<Marker, 'nota'>): Promise<void> {
-  const nota = 'Copia di sicurezza di Mind. Per usarla: nass ripristina <questa cartella>. Non rinominare e non spostare i file che contiene.';
-  await writeFile(join(folder, `${MARKER}.tmp`), `${JSON.stringify({ nota, ...marker }, null, 2)}\n`);
-  await settle(join(folder, `${MARKER}.tmp`), join(folder, MARKER));
+/** Un server ha aperto questo database: lo dicono due byte all'inizio, che nelle copie valgono sempre 1. Se l'inizio è rovinato non dicono nulla. */
+export function isServed(path: string): boolean {
+  if (!existsSync(path)) return false;
+  const file = openSync(path, READ);
+  const head = Buffer.alloc(20);
+  readSync(file, head, 0, 20, 0);
+  closeSync(file);
+  return head.toString('latin1', 0, 16) === 'SQLite format 3\0' && head[18] === 2;
 }
 
 /** Ciò che i sistemi operativi mettono da soli in un disco non conta. */
 export const isBare = (folder: string): boolean =>
   !existsSync(folder) || readdirSync(folder).every((name) => /^(\..*|lost\+found|System Volume Information|\$RECYCLE\.BIN)$/i.test(name));
-
-export interface CopyOptions {
-  now?: () => number;
-  /** Accetta che l'archivio abbia perso più di metà di ciò che la copia contiene. */
-  force?: boolean;
-  progress?: Progress;
-}
-
-export interface Copied extends Losses {
-  files: number;
-  bytes: number;
-  added: number;
-  addedBytes: number;
-  removed: number;
-}
-
-/**
- * Copia l'archivio in un'altra cartella, a server acceso. Una copia interrotta si riprende: ciò che è già arrivato non si ricopia, e finché quella nuova
- * non è completa resta valida quella di prima.
- */
-export async function copyArchive(dataDir: string, folder: string, { now = Date.now, force = false, progress = () => {} }: CopyOptions = {}): Promise<Copied> {
-  const draft = join(dataDir, 'backups', 'copia.db');
-  const unlock = asOwner(dataDir, () => lock(dataDir));
-  try {
-    const identity = asOwner(dataDir, () => peek(join(dataDir, 'nass.db'), (db) => ({ server_id: setting(db, 'server_id'), server_name: setting(db, 'server_name') || 'Mind' })));
-    await claim(folder, dataDir, identity);
-    const held = objectNames(folder).filter(isId);
-    let [added, addedBytes] = [0, 0];
-    for (let attempt = 1; ; attempt++) {
-      const items = asOwner(dataDir, () => {
-        snapshot(join(dataDir, 'nass.db'), draft);
-        return itemsIn(draft);
-      });
-      const wanted = new Set(items.map((item) => item.object));
-      const surplus = held.filter((name) => !wanted.has(name));
-      // Un archivio svuotato per errore, o da qualcuno, non deve svuotare anche la copia.
-      if (!force && surplus.length >= 20 && surplus.length > held.length / 2) {
-        throw new Refusal(
-          `Nell'archivio mancano ${number.format(surplus.length)} dei ${number.format(held.length)} file che la copia contiene. Non la tocco: potrebbe essere l'unica rimasta. `
-            + 'Se li hai eliminati tu, ripeti il comando aggiungendo --conferma.',
-        );
-      }
-      const lacking = items.filter((item) => sizeOf(objectPath(folder, item.object)) !== item.size);
-      await checkSpace(folder, [sizeOf(draft)!, ...lacking.map((item) => item.size)]);
-      // Il database è il primo a partire e l'ultimo a prendere il suo nome: parla solo di contenuti che nella copia ci sono già.
-      await pour(draft, join(folder, 'nass.db.tmp'));
-      asOwner(dataDir, () => clear(draft));
-      const losses = await bring(lacking, dataDir, folder, true, progress);
-      const lost = new Set([...losses.missing, ...losses.damaged]);
-      for (const { object, size } of lacking) if (!lost.has(object)) [added, addedBytes] = [added + 1, addedBytes + size];
-      // Ciò che è stato eliminato o sostituito dopo l'istantanea non c'è più: se ne fa un'altra, e questa volta manca pochissimo.
-      if (losses.missing.length && asOwner(dataDir, () => hasMoved(dataDir, losses.missing))) {
-        if (attempt === 5) throw new Refusal('Nel server si stanno eliminando molti file proprio adesso. La copia di prima è ancora valida: riprova tra qualche minuto.');
-        continue;
-      }
-      await bringIdentity(dataDir, folder);
-      await settle(join(folder, 'nass.db.tmp'), join(folder, 'nass.db'));
-      const bytes = items.reduce((sum, item) => sum + item.size, 0);
-      await writeMarker(folder, { ...identity, finished_at: now(), files: items.length, bytes });
-      // Da qui la copia nuova è completa, e ciò che serviva solo a quella di prima si può togliere.
-      return { ...losses, files: items.length, bytes, added, addedBytes, removed: await tidy(folder, wanted) };
-    }
-  } catch (error) {
-    throw explained(error, folder);
-  } finally {
-    asOwner(dataDir, () => clear(draft));
-    unlock();
-  }
-}
-
-/** Una copia per volta. Il blocco appartiene al processo: se si interrompe sparisce con lui, e non resta nulla da sbloccare a mano. */
-function lock(dataDir: string): () => void {
-  mkdirSync(join(dataDir, 'backups'), { recursive: true, mode: 0o700 });
-  const db = new DatabaseSync(join(dataDir, 'backups', 'copia.lock'), { timeout: 0 });
-  try {
-    db.exec('BEGIN EXCLUSIVE');
-  } catch {
-    db.close();
-    throw new Refusal("C'è già una copia in corso: aspetta che finisca.");
-  }
-  return () => db.close();
-}
-
-/** La cartella di arrivo dev'essere vuota, o una copia di questo stesso archivio. Tutto il resto non si tocca. */
-async function claim(folder: string, dataDir: string, identity: Pick<Marker, 'server_id' | 'server_name'>): Promise<void> {
-  const reason = unplugged(folder);
-  if (reason) throw new Refusal(reason);
-  if (`${nearest(folder)}${sep}`.startsWith(`${realpathSync(dataDir)}${sep}`)) throw new Refusal('La copia non può stare nella stessa cartella dei dati: scegline una su un altro disco.');
-  const marker = readMarker(folder);
-  if (marker && isServed(join(folder, 'nass.db'))) throw new Refusal(`Un server ha lavorato sulla copia in ${folder}, che ora può contenere cose sue. Scegli un'altra cartella.`);
-  if (marker?.server_id === identity.server_id) return;
-  if (marker) throw new Refusal(`In ${folder} c'è la copia di un altro server, «${marker.server_name}». Scegli un'altra cartella.`);
-  if (!isBare(folder)) throw new Refusal(`In ${folder} c'è già dell'altro. La copia vuole una cartella tutta sua, per esempio ${join(folder, 'nass')}.`);
-  mkdirSync(folder, { recursive: true, mode: 0o700 });
-  await writeMarker(folder, { ...identity, finished_at: null, files: 0, bytes: 0 });
-}
-
-/** Un server ha aperto questo database: lo dicono due byte all'inizio, che nelle copie valgono sempre 1. */
-function isServed(path: string): boolean {
-  if (!existsSync(path)) return false;
-  const file = openSync(path, 'r');
-  const head = Buffer.alloc(20);
-  readSync(file, head, 0, 20, 0);
-  closeSync(file);
-  return head[18] === 2;
-}
-
-/** Qualcuno di questi contenuti non serve più a nessun file: è cambiato l'archivio, non si è rotto il disco. */
-const hasMoved = (dataDir: string, objects: string[]): boolean =>
-  peek(join(dataDir, 'nass.db'), (db) => {
-    const known = db.prepare('SELECT 1 FROM files WHERE object = ?');
-    return objects.some((object) => !known.get(object));
-  });
-
-/** Toglie dalla copia i contenuti senza un file, gli avanzi di copie interrotte e le versioni danneggiate di ciò che ora è intero. Dice quanti contenuti ha tolto. */
-async function tidy(folder: string, wanted: Set<string>): Promise<number> {
-  let removed = 0;
-  for (const name of objectNames(folder)) {
-    const object = name.slice(0, 26);
-    const isUseful = name === object || (name === object + DAMAGED && !existsSync(objectPath(folder, object)));
-    if (isUseful && wanted.has(object)) continue;
-    await rm(join(folder, 'objects', object.slice(-2), name), { force: true });
-    if (name === object) removed++;
-  }
-  return removed;
-}
-
-/**
- * Dà il nome dei contenuti rovinati a quelli che `nass controlla` ha trovato così in una copia. `copyArchive` guarda solo le dimensioni: con il loro nome
- * resterebbero lì per sempre, così invece la volta dopo li riprende dall'archivio.
- */
-export function markDamaged(folder: string, paths: string[]): void {
-  try {
-    for (const path of paths) if (existsSync(path)) renameSync(path, path + DAMAGED);
-  } catch (error) {
-    throw explained(error, folder);
-  }
-}
 
 // ---------------------------------------------------------------- nass ripristina
 
@@ -499,19 +455,31 @@ export interface Restored extends Losses {
  * Ricrea un archivio da una copia, o dalla cartella dei dati di un altro disco. Con il solo database (una copia notturna) rimette quello, e i contenuti
  * restano dove sono. `nass.db` compare per ultimo: se il ripristino si interrompe il server non parte, e basta ripetere il comando.
  */
-export async function restoreArchive(from: string, dataDir: string, progress: Progress = () => {}): Promise<Restored> {
+export async function restoreArchive(copy: string, dataDir: string, progress: Progress = () => {}): Promise<Restored> {
+  const hold = new Hold();
+  const pulled = (which: string) => (): Refusal => new Refusal(`Il disco ${which} si è staccato. Ricollegalo e ripeti il comando: riprendo da dove ero arrivato.`);
+  let to: Anchor | null = null;
   try {
-    const isWhole = existsSync(join(from, 'nass.db'));
-    if (!isWhole && !statSync(from, { throwIfNoEntry: false })?.isFile()) throw new Refusal(`In ${from} non c'è una copia di Mind.`);
+    const isWhole = existsSync(join(copy, 'nass.db'));
+    if (!isWhole && !statSync(copy, { throwIfNoEntry: false })?.isFile()) throw new Refusal(`In ${copy} non c'è una copia di Mind.`);
+    // Chi dà il comando può indicare un collegamento: da qui in poi non se ne seguono più.
+    const from = realpathSync(copy);
     const reason = unplugged(dataDir);
     if (reason) throw new Refusal(reason);
-    if (existsSync(dataDir) && realpathSync(dataDir) === realpathSync(from)) throw new Refusal('Questa è la cartella dei dati: indica dove si trova la copia.');
+    if (existsSync(dataDir) && realpathSync(dataDir) === from) throw new Refusal('Questa è la cartella dei dati: indica dove si trova la copia.');
     checkRoom(dataDir, isWhole);
 
     const source = isWhole ? join(from, 'nass.db') : from;
     const target = join(dataDir, 'nass.db');
     const draft = `${target}.tmp`;
     mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+    sweep(dataDir);
+    hold.add(isWhole ? from : dirname(from), pulled(`della copia in ${copy}`));
+    to = hold.add(nearest(dataDir), pulled(`di ${dataDir}`));
+    const told: Progress = (...numbers) => {
+      hold.check();
+      progress(...numbers);
+    };
     await checkSpace(dataDir, [2 * sizeOf(source)!]);
     // Una copia è un file solo e non la usa nessuno: si legge com'è, anche da dischi di rete dove SQLite non saprebbe lavorare.
     if (isServed(source)) {
@@ -530,8 +498,11 @@ export async function restoreArchive(from: string, dataDir: string, progress: Pr
     const lacking = items.filter((item) => sizeOf(objectPath(dataDir, item.object)) !== item.size);
     if (!isWhole && items.length && lacking.length === items.length) throw new Refusal(`In ${dataDir} non c'è il contenuto di nessuno dei file di questo database: è di un altro archivio?`);
     if (isWhole) await checkSpace(dataDir, lacking.map((item) => item.size));
-    const losses = isWhole ? await bring(lacking, from, dataDir, false, progress) : { missing: lacking.map((item) => item.object), damaged: [] };
+    const losses = isWhole ? await bring(lacking, from, to.path, false, told) : { missing: lacking.map((item) => item.object), damaged: [] };
     const hasIdentity = isWhole ? await bringIdentity(from, dataDir) : existsSync(join(dataDir, 'tls', 'key.pem'));
+    // Da qui questo diventa l'archivio, e non se ne può più mettere un altro al suo posto: ciò che manca deve mancare davvero.
+    if (losses.missing.length) await hold.doubt();
+    hold.check();
     const wanted = new Set(items.map((item) => item.object));
     const strays = objectNames(dataDir).filter((name) => isId(name) && !wanted.has(name)).length;
     const replaced = setAside(dataDir);
@@ -539,21 +510,28 @@ export async function restoreArchive(from: string, dataDir: string, progress: Pr
     await settle(draft, target);
     return { ...losses, ...about, files: items.length, bytes: items.reduce((sum, item) => sum + item.size, 0), hasIdentity, replaced, strays };
   } catch (error) {
+    if (error instanceof Refusal) throw error;
+    await hold.doubt();
     // Qui si legge solo dalla copia: quello di prima, se è rovinato, si mette da parte e basta.
-    if (isBroken(error)) throw new Refusal(`Il database in ${from} è rovinato: da lì non si può ripristinare. Prova con un'altra copia.`, { cause: error });
-    throw explained(error, dataDir);
+    if (isBroken(error)) throw new Refusal(`Il database in ${copy} è rovinato: da lì non si può ripristinare. Prova con un'altra copia.`, { cause: error });
+    throw explained(renamed(error, to, dataDir), dataDir);
+  } finally {
+    hold.close();
   }
 }
 
-/** Un archivio con dentro qualcosa non si sovrascrive con un altro. Si può sostituire quello vuoto fatto dall'installazione o uno rovinato, ma solo a server spento. */
+/**
+ * Un archivio con dentro qualcosa non si sovrascrive con un altro. Si può sostituire quello vuoto fatto dall'installazione, anche se chi amministra è già entrato per
+ * scegliere i dischi dal browser, o uno rovinato. Ma solo a server spento.
+ */
 function checkRoom(dataDir: string, isWhole: boolean): void {
   const path = join(dataDir, 'nass.db');
   if (!existsSync(path)) return;
   asOwner(dataDir, () => {
     const db = new DatabaseSync(path, { timeout: 0 });
     try {
-      const [users, files] = [ifHealthy(() => count(db, 'users')) ?? 0, ifHealthy(() => count(db, 'files')) ?? 0];
-      if (isWhole && users + files) throw new Refusal(`In ${dataDir} c'è già un archivio, con ${users} ${users === 1 ? 'utente' : 'utenti'} e ${files} file. Non lo tocco: per metterne un altro sposta prima quella cartella.`);
+      const [users, files, ...others] = (['users', 'files', 'events', 'playlists'] as const).map((table) => ifHealthy(() => count(db, table)) ?? 0) as [number, number, ...number[]];
+      if (isWhole && (users > 1 || files || others.some(Boolean))) throw new Refusal(`In ${dataDir} c'è già un archivio, con ${users} ${users === 1 ? 'utente' : 'utenti'} e ${files} file. Non lo tocco: per metterne un altro sposta prima quella cartella.`);
       // Riesce solo se nessun altro programma ha aperto il database.
       ifHealthy(() => db.exec('PRAGMA journal_mode = DELETE'));
     } finally {
@@ -602,5 +580,6 @@ function setAside(dataDir: string): string | null {
 function handOver(dataDir: string): void {
   if (process.getuid?.() !== 0) return;
   const { uid, gid } = statSync(dataDir);
-  for (const entry of readdirSync(dataDir, { recursive: true, withFileTypes: true })) chownSync(join(entry.parentPath, entry.name), uid, gid);
+  // Di un collegamento si cambia lui, mai il file a cui porta.
+  for (const entry of readdirSync(dataDir, { recursive: true, withFileTypes: true })) lchownSync(join(entry.parentPath, entry.name), uid, gid);
 }

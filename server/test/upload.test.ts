@@ -574,7 +574,8 @@ test('sessione chiusa mentre i byte arrivano: 401, e non nasce nulla finché non
   const { id } = (await open(bea, 1000)).body;
   const wire = new Wire(nass).patch(bea, id, 0, 1000);
   await wire.write(bytes.subarray(0, 500));
-  await until('comincia', () => isActive(id));
+  // Che la sessione valga si guarda prima di aprire il file: da lì in poi ciò che arriva si tiene.
+  await until('comincia', () => part(nass, id) !== null);
   nass.ctx.db.run('DELETE FROM sessions WHERE id = ?', bea.session);
   await wire.write(bytes.subarray(500));
   assert.equal((await wire.reply())!.status, 401);

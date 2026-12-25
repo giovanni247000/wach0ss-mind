@@ -40,27 +40,23 @@ interface SessionRow {
   quota_bytes: number | null;
 }
 
-/** La sessione di un token valido, o null. I permessi si rileggono a ogni richiesta: una revoca vale subito. */
+/** La sessione di un token valido, o null. */
 export function authenticate(ctx: Ctx, authorization: string | undefined, ip: string): AuthSession | null {
   const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(authorization ?? '')?.[1];
-  if (!token) return null;
+  return token ? openSession(ctx, { token }, ip) : null;
+}
+
+/** I permessi si rileggono a ogni richiesta: una revoca vale subito. */
+export function openSession(ctx: Ctx, by: { token: string } | { id: string }, ip: string): AuthSession | null {
   const row = ctx.db.get<SessionRow>(
     `SELECT s.id AS sid, s.last_used_at, s.last_ip, u.id, u.username, u.display_name, u.color, u.role, u.can_music, u.can_shared_playlists, u.quota_bytes
-     FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND u.active = 1`,
-    tokenHash(token),
+     FROM sessions s JOIN users u ON u.id = s.user_id WHERE ${'token' in by ? 's.token_hash' : 's.id'} = ? AND u.active = 1`,
+    'token' in by ? tokenHash(by.token) : by.id,
   );
   const now = ctx.now();
   if (!row || now - row.last_used_at > LIFETIME) return null;
   // Una scrittura ogni tanto, non a ogni richiesta: su una scheda SD conta.
-  if (now - row.last_used_at > TOUCH_EVERY || row.last_ip !== ip) {
-    try {
-      ctx.db.run('UPDATE sessions SET last_used_at = ?, last_ip = ? WHERE id = ?', now, ip, row.sid);
-      ctx.db.run('UPDATE users SET last_seen_at = ? WHERE id = ?', now, row.id);
-    } catch (error) {
-      // A disco pieno la data non si può segnare, ma i propri file si devono poter leggere lo stesso.
-      ctx.log.debug('Non riesco a segnare la data di un accesso', error);
-    }
-  }
+  if (now - row.last_used_at > TOUCH_EVERY || row.last_ip !== ip) noteAccess(ctx, row.id, { id: row.sid, ip });
   const user: AuthUser = {
     id: row.id,
     username: row.username,
@@ -73,6 +69,16 @@ export function authenticate(ctx: Ctx, authorization: string | undefined, ip: st
     quota_bytes: row.quota_bytes,
   };
   return { id: row.sid, user };
+}
+
+/** Segna la data di un accesso. Se il disco è pieno, o si può solo leggere, non ci si riesce: ma si deve poter entrare e aprire i propri file lo stesso. */
+export function noteAccess(ctx: Ctx, userId: string, session?: { id: string; ip: string }): void {
+  try {
+    if (session) ctx.db.run('UPDATE sessions SET last_used_at = ?, last_ip = ? WHERE id = ?', ctx.now(), session.ip, session.id);
+    ctx.db.run('UPDATE users SET last_seen_at = ? WHERE id = ?', ctx.now(), userId);
+  } catch (error) {
+    ctx.log.debug('Non riesco a segnare la data di un accesso', error);
+  }
 }
 
 /** Chiude le sessioni e i loro canali dal vivo. */

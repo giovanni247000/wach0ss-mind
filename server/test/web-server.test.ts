@@ -26,6 +26,8 @@ async function go(hash: string): Promise<void> {
   await pause();
   await until(hash, () => page.location.hash === hash && document.querySelector('h1') && !document.querySelector('.skeleton'));
 }
+/** I rifiuti che non dovevano esserci. Chi smette di amministrare può aver chiesto dei dischi un momento prima di saperlo: è un rifiuto che non si vede. */
+const unexpected = (): string[] => refused.filter((line) => !line.endsWith('401 unauthorized') && line !== 'GET /api/v1/admin/disks/pulse 403 forbidden');
 const row = (sql: string, ...params: string[]): Record<string, any> => nass.ctx.db.get(sql, ...params) ?? assert.fail(sql);
 
 before(async () => {
@@ -72,7 +74,9 @@ test('dalla prima configurazione a un server in uso', async (t) => {
   assert.deepEqual(refused, ['POST /api/v1/setup 403 invalid_code']);
   refused = [];
   for (const { name, icon } of ctx.db.all('SELECT name, icon FROM classes')) assert.ok(promised.includes(`${ICONS[icon][0]} ${name}\n`) || promised.includes(`${ICONS[icon][0]} ${name},`), `la configurazione prometteva ${name}`);
-  press('Vai al pannello');
+  press('Comincia');
+  await until('dentro', () => document.querySelector('.shell'));
+  await go('#/panoramica');
   await shows('liberi su');
   await until('codice QR', () => document.querySelector('.qr')?.querySelector('img'));
   const { id: anna } = row("SELECT id FROM users WHERE username = 'anna'");
@@ -101,6 +105,7 @@ test('dalla prima configurazione a un server in uso', async (t) => {
   await shows('Invito per Marco Rè');
   await until('codice QR', () => document.querySelector('.qr')?.querySelector('img'));
   assert.match(byId('c-messaggio').value, /Ciao Marco Rè/);
+  assert.match(text(), /https:\/\/\S+\/#\/invito\/[0-9A-Z]{5}-[0-9A-Z]{5}/, 'e l\'indirizzo per chi usa un computer');
   const { id: marco, quota_bytes } = row("SELECT id, quota_bytes FROM users WHERE username = 'marco'");
   assert.equal(quota_bytes, 1e10);
   assert.deepEqual(ctx.db.all('SELECT c.name, g.edit, g.del FROM grants g JOIN classes c ON c.id = g.class_id WHERE g.user_id = ?', marco).map((r) => ({ ...r })), [{ name: 'Documenti', edit: 2, del: 2 }]);
@@ -210,47 +215,50 @@ test('dalla prima configurazione a un server in uso', async (t) => {
   press('Elimina per sempre');
   await toast('Utente eliminato');
   assert.equal(row('SELECT owner_id FROM files WHERE id = ?', secret)['owner_id'], anna);
-  await go('#/');
+  await go('#/panoramica');
   await shows('Segreta');
   assert.match(text(), /1 file/);
 
   // La password: quella sbagliata non fa uscire, quella giusta sì cambia.
   await go('#/profilo');
+  press('Cambia password');
+  await until('finestra', dialog);
   fill('Password attuale', 'sbagliata');
+  press('Avanti');
+  await pause();
   fill('Nuova password', 'un\'altra frase');
   fill('Ripeti la password', 'un\'altra frase');
-  press('Cambia password');
-  await shows('Non è la password attuale.');
+  press('Salva');
+  await shows('La password attuale non è corretta.');
   fill('Password attuale', 'una frase lunga');
-  press('Cambia password');
+  press('Salva');
   await toast('Password cambiata.');
   assert.deepEqual(refused, ['POST /api/v1/me/password 401 invalid_credentials']);
   refused = [];
 
-  // Chi non amministra trova solo come usare l'app, anche se nel frattempo lo sta diventando qualcun altro.
-  press('Esci');
+  // Chi non amministra ha un menu più corto, che cambia mentre lo sta diventando o smette.
+  press('Esci', byId('menu'));
   await shows('Hai chiuso la sessione.');
   const { user: { id: luca }, invite } = await nass.login(anna).ok(201, 'POST', '/admin/users', { username: 'luca', display_name: 'Luca' });
   await nass.stranger().ok(200, 'POST', '/auth/invite/accept', { code: invite.code, password: 'frase di luca', device: { name: 'iPhone', platform: 'ios', app_version: '1.0' } });
   fill('Nome utente', ' LUCA ');
   fill('Password', 'frase di luca');
   press('Accedi');
-  await shows('Ciao Luca');
-  assert.ok(text().includes(ctx.tls!.fingerprint.slice(0, 4).toUpperCase()));
-  assert.ok(!document.querySelector('nav'));
+  await shows('Luca');
+  assert.ok(!text().includes('Panoramica'));
   nass.ctx.db.run("UPDATE users SET role = 'admin' WHERE id = ?", luca);
   await nass.login(anna).ok(200, 'PATCH', `/admin/users/${luca}`, { display_name: 'Luca B.' });
   await shows('Panoramica');
   await nass.login(anna).ok(200, 'PATCH', `/admin/users/${luca}`, { role: 'member' });
-  await shows('Ciao Luca B.');
+  await until('non amministra più', () => text().includes('Luca B.') && !text().includes('Panoramica'));
   await nass.login(anna).ok(200, 'PATCH', `/admin/users/${luca}`, { active: false });
   await until('di nuovo all\'accesso', () => document.getElementById('c-password'));
-  assert.deepEqual(refused.filter((line) => !line.endsWith('401 unauthorized')), []);
+  assert.deepEqual(unexpected(), []);
   refused = [];
   fill('Nome utente', 'anna');
   fill('Password', 'un\'altra frase');
   press('Accedi');
-  await until('dentro', () => document.querySelector('nav'));
+  await until('dentro', () => document.querySelector('.shell'));
 
   // Un'altra persona cambia qualcosa: si vede senza ricaricare. Poi la sessione viene chiusa dal server.
   await go('#/utenti');
@@ -264,5 +272,5 @@ test('dalla prima configurazione a un server in uso', async (t) => {
   fill('Password', 'un\'altra frase');
   press('Accedi');
   await shows('Sofia');
-  assert.deepEqual(refused.filter((line) => !line.endsWith('401 unauthorized')), []);
+  assert.deepEqual(unexpected(), []);
 });

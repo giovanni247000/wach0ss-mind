@@ -6,7 +6,7 @@ import { check, id, oneOf, queryInt } from '../core/validate.ts';
 import { quietDetail } from './activity.ts';
 
 /** Che cosa si può chiedere di vedere: le azioni si chiamano "file.upload", "user.create"… */
-export const KINDS = { file: ['file'], event: ['event'], playlist: ['playlist'], auth: ['auth'], admin: ['user', 'class', 'settings'], report: ['report'] } as const;
+export const KINDS = { file: ['file'], event: ['event'], playlist: ['playlist'], auth: ['auth'], admin: ['user', 'class', 'settings', 'disk'], report: ['report'] } as const;
 const kindName = oneOf('file', 'event', 'playlist', 'auth', 'admin', 'report');
 
 // `record` tace già ciò che è privato quando accade. Qui si guarda di nuovo com'è adesso: un appuntamento creato per sbaglio in una classe

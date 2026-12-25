@@ -6,6 +6,8 @@ const time = new Intl.DateTimeFormat('it', { hour: '2-digit', minute: '2-digit' 
 const dayMonth = new Intl.DateTimeFormat('it', { day: 'numeric', month: 'long' });
 const dayMonthYear = new Intl.DateTimeFormat('it', { day: 'numeric', month: 'long', year: 'numeric' });
 const weekday = new Intl.DateTimeFormat('it', { weekday: 'long', day: 'numeric', month: 'long' });
+const short = new Intl.DateTimeFormat('it', { day: 'numeric', month: 'short' });
+const shortYear = new Intl.DateTimeFormat('it', { day: 'numeric', month: 'short', year: 'numeric' });
 const collator = new Intl.Collator('it', { sensitivity: 'base', numeric: true });
 
 const MINUTE = 60_000;
@@ -54,6 +56,14 @@ export function when(/** @type {number} */ at, /** @type {number} */ now = Date.
   return date(at, now);
 }
 
+/** Come `when`, ma sta in una colonna: "14:20", "Ieri", "1 dic", "1 dic 2025". */
+export function briefly(/** @type {number} */ at, /** @type {number} */ now = Date.now()) {
+  const days = daysBetween(at, now);
+  if (days === 0) return clock(at);
+  if (days === 1) return 'Ieri';
+  return (new Date(at).getFullYear() === new Date(now).getFullYear() ? short : shortYear).format(at);
+}
+
 /** Con giorno e ora sempre scritti: per le scadenze. */
 export const deadline = (/** @type {number} */ at, /** @type {number} */ now = Date.now()) =>
   Math.abs(daysBetween(at, now)) <= 1 ? when(at, now) : `${date(at, now)} alle ${clock(at)}`;
@@ -73,6 +83,19 @@ export function duration(/** @type {number} */ ms) {
   if (ms >= HOUR) return counted(Math.floor(ms / HOUR), 'ora', 'ore');
   if (ms >= MINUTE) return counted(Math.floor(ms / MINUTE), 'minuto', 'minuti');
   return 'meno di un minuto';
+}
+
+/** La durata di un brano o di un video: "3:05", "1:02:33". */
+export function length(/** @type {number} */ seconds) {
+  const whole = Math.max(0, Math.round(seconds));
+  const [hours, minutes, rest] = [Math.floor(whole / 3600), Math.floor(whole / 60) % 60, String(whole % 60).padStart(2, '0')];
+  return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`;
+}
+
+/** Quanto dura un album o una playlist: "42 min", "3 h 10 min". */
+export function total(/** @type {number} */ seconds) {
+  const minutes = Math.max(seconds > 0 ? 1 : 0, Math.round(seconds / 60));
+  return minutes < 60 ? `${minutes} min` : `${integer.format(Math.floor(minutes / 60))} h${minutes % 60 ? ` ${minutes % 60} min` : ''}`;
 }
 
 /** Le prime 16 cifre dell'impronta, come le mostrano l'app e l'avvio del server: "22BD D931 2E63 7791". */

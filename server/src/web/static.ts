@@ -1,16 +1,15 @@
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { extname, join, sep } from 'node:path';
+import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
+import { joinModules } from './modules.ts';
 
-// Il pannello di amministrazione. I file si leggono tutti all'avvio: l'indirizzo richiesto è solo una chiave di questa tabella e non arriva mai al disco.
+// Mind nel browser: archivio, calendario, musica e amministrazione. La pagina si prepara all'avvio e resta in memoria: l'indirizzo richiesto è solo una chiave di questa tabella e
+// non arriva mai al disco. È scritta in molti file, ma parte come uno solo di codice e uno di stile: con una rete lenta, da fuori casa, si aprirebbe in secondi e non in un attimo.
 
 const ROOT = join(import.meta.dirname, '..', '..', 'admin');
-const TYPES: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png',
-};
-const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src 'self'; frame-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
 
 interface Asset {
   type: string;
@@ -20,19 +19,47 @@ interface Asset {
   gzip: Buffer | null;
 }
 
-function load(): Map<string, Asset> {
-  const assets = new Map<string, Asset>();
-  for (const file of readdirSync(ROOT, { recursive: true, encoding: 'utf8' })) {
-    const type = TYPES[extname(file)];
-    if (!type) continue;
-    const body = readFileSync(join(ROOT, file));
-    const path = `/${file.split(sep).join('/')}`;
-    const tag = createHash('sha256').update(body).digest('base64url').slice(0, 22);
-    assets.set(path === '/index.html' ? '/' : path, { type, tag, body, gzip: type.startsWith('image/png') ? null : gzipSync(body, { level: 9 }) });
-  }
-  return assets;
+const tagOf = (bytes: string | Buffer): string => createHash('sha256').update(bytes).digest('base64url').slice(0, 22);
+
+function assetOf(type: string, body: Buffer): Asset {
+  return { type, tag: tagOf(body), body, gzip: type.startsWith('image/') ? null : gzipSync(body, { level: 9 }) };
 }
-const ASSETS = load();
+
+interface Site {
+  assets: Map<string, Asset>;
+  /** Cambia se cambia qualunque cosa, e sta nell'indirizzo del codice e dello stile: così il browser li conserva senza richiederli, e dopo un aggiornamento del server ha quelli nuovi. */
+  version: string;
+}
+
+function load(): Site {
+  const read = (path: string): string => readFileSync(join(ROOT, path), 'utf8');
+  const files = readdirSync(join(ROOT, 'js'), { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.js'));
+  const html = read('index.html');
+  const sheets = [...html.matchAll(/^<link rel="stylesheet" href="([^"]+)">\n/gm)];
+  const script = joinModules(new Map(files.map((file) => [`/js/${file}`, read(`js/${file}`)])), '/js/main.js');
+  const style = sheets.map(([, path]) => read(path!)).join('\n');
+  const version = tagOf(html + script + style);
+  const page = html.replace(sheets.map(([line]) => line).join(''), `<link rel="stylesheet" href="/${version}/mind.css">\n`).replace('"/js/main.js"', `"/${version}/mind.js"`);
+  return {
+    version,
+    assets: new Map([
+      ['/', assetOf('text/html; charset=utf-8', Buffer.from(page))],
+      ['/mind.js', assetOf('text/javascript; charset=utf-8', Buffer.from(script))],
+      ['/mind.css', assetOf('text/css; charset=utf-8', Buffer.from(style))],
+      ['/icon.png', assetOf('image/png', readFileSync(join(ROOT, 'icon.png')))],
+    ]),
+  };
+}
+
+/** Null se un file della pagina è rovinato: i telefoni devono poter usare il server lo stesso. */
+const SITE = ((): Site | null => {
+  try {
+    return load();
+  } catch (error) {
+    console.error('La pagina web non si può preparare:', error);
+    return null;
+  }
+})();
 
 const acceptsGzip = (header = ''): boolean =>
   header.toLowerCase().split(',').some((item) => {
@@ -49,15 +76,21 @@ export async function serveWeb(req: IncomingMessage, res: ServerResponse, path: 
     res.writeHead(405, { Allow: 'GET, HEAD', Connection: 'close', 'Content-Type': 'text/plain; charset=utf-8' }).end('Questo indirizzo si può solo leggere.');
     return;
   }
-  const asset = ASSETS.get(path);
+  if (!SITE) {
+    res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Un file di questa pagina è rovinato: installa di nuovo Mind sul server. L\'app sull\'iPhone funziona come prima.');
+    return;
+  }
+  // Con la versione di prima, se intanto il server è stato aggiornato, si dà il file di adesso.
+  const [, version, plain = path] = /^\/([\w-]{22})(\/mind\.(?:js|css))$/.exec(path) ?? [];
+  const asset = SITE.assets.get(plain);
   if (!asset) {
-    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end(req.method === 'HEAD' ? undefined : 'Questa pagina non esiste. Il pannello di Mind si apre dall\'indirizzo del server, senza nulla dopo la porta.');
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end(req.method === 'HEAD' ? undefined : 'Questa pagina non esiste. Mind si apre dall\'indirizzo del server, senza nulla dopo la porta.');
     return;
   }
   const gzip = asset.gzip !== null && acceptsGzip(req.headers['accept-encoding'] as string | undefined);
   const etag = `"${asset.tag}${gzip ? '-gz' : ''}"`;
-  // Si conserva, ma si chiede sempre se è cambiato: dopo un aggiornamento del server il pannello deve essere quello nuovo.
-  res.setHeader('Cache-Control', 'no-cache');
+  // Senza la sua versione nell'indirizzo si conserva, ma si chiede sempre se è cambiato.
+  res.setHeader('Cache-Control', version === SITE.version ? 'max-age=31536000, immutable' : 'no-cache');
   res.setHeader('ETag', etag);
   if (asset.gzip) res.setHeader('Vary', 'Accept-Encoding');
   if (knows(req.headers['if-none-match'], etag)) {

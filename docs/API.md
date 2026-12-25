@@ -11,7 +11,7 @@ Se il codice e questo documento non coincidono, uno dei due ha un errore.
 - **ID**: stringhe opache di 26 caratteri (ULID minuscolo). Mai interpretarle.
 - I campi opzionali assenti valgono `null`. Nelle `PATCH` un campo **assente** non cambia, un campo `null` si svuota.
 - I client devono ignorare i campi che non conoscono.
-- Autenticazione: `Authorization: Bearer <token>` su tutto, tranne le rotte marcate *(pubblica)*.
+- Autenticazione: `Authorization: Bearer <token>` su tutto, tranne le rotte marcate *(pubblica)* e gli indirizzi per il browser (5.5).
 - **Richieste ripetute**: una modifica (`POST`, `PUT`, `PATCH`, `DELETE`) può portare `Idempotency-Key: <testo a caso, al massimo 100 caratteri>`. Se la risposta si perde per strada il
   client ripete la richiesta identica con la stessa chiave: per 10 minuti il server dà la stessa risposta senza eseguirla di nuovo. Una richiesta rifiutata non si ricorda. Non serve per i
   pezzi di un caricamento, che si riconoscono da `Upload-Offset`.
@@ -32,7 +32,7 @@ Stato HTTP coerente e corpo:
 |---|---|---|
 | 400 | `bad_request` | JSON non valido, header mancanti |
 | 401 | `unauthorized` | token assente, scaduto o revocato, utente disattivato: **solo questo** fa uscire l'app |
-| 401 | `invalid_credentials` | nome utente o password errati (`/auth/login`, `/me/password`, `DELETE /me`): la sessione resta valida |
+| 401 | `invalid_credentials` | nome utente o password errati (`/auth/login`, `/me/password`, `DELETE /me`, le rotte dei dischi che la chiedono): la sessione resta valida |
 | 403 | `forbidden` | la risorsa si vede, ma l'azione non è permessa |
 | 403 | `invalid_code` | codice di configurazione o di invito errato, scaduto, già usato, o di un utente disattivato: sempre la stessa risposta |
 | 404 | `not_found` | non esiste **oppure l'utente non può vederla** (mai distinguere i due casi) |
@@ -42,6 +42,7 @@ Stato HTTP coerente e corpo:
 | 409 | `offset_mismatch` | `Upload-Offset` oltre i byte arrivati; `details.offset` è quello giusto |
 | 409 | `last_admin` | l'operazione lascerebbe il server senza un amministratore attivo **con una password** (un invito non ancora accettato non conta); si controlla nella stessa transazione della modifica |
 | 409 | `setup_required` / `setup_done` | server da configurare / già configurato |
+| 409 | `disk_refused` | con i dischi come sono adesso non si può; `details` dice perché (§12) |
 | 410 | `upload_expired` | caricamento scaduto o annullato, oppure finito in un file che chi chiede non può più vedere |
 | 413 | `too_large` / `quota_exceeded` | corpo troppo grande / quota dell'utente superata |
 | 415 | `transcode_unavailable` | audio non riproducibile e ffmpeg assente |
@@ -50,7 +51,7 @@ Stato HTTP coerente e corpo:
 | 422 | `class_required` | il file deve avere almeno una classe |
 | 422 | `checksum_mismatch` | SHA-256 diverso da quello dichiarato |
 | 429 | `rate_limited` | troppi tentativi; `details.retry_after` in secondi |
-| 503 | `not_ready` | il file convertito non è ancora pronto; `details.retry_after` in secondi, anche nell'intestazione `Retry-After` |
+| 503 | `not_ready` | il file convertito non è ancora pronto; `details.retry_after` in secondi, anche nell'intestazione `Retry-After`. Per i dischi: chi li gestisce non risponde (§12) |
 | 507 | `insufficient_storage` | disco quasi pieno |
 | 500 | `internal` | errore imprevisto (nessun dettaglio tecnico nel messaggio) |
 
@@ -186,7 +187,7 @@ I colori sono `#RRGGBB`.
 ### `GET /info` *(pubblica)*
 
 ```json
-{ "product": "nass", "api": 1, "version": "1.0.0", "server_id": "…", "name": "Casa", "needs_setup": false }
+{ "product": "nass", "api": 1, "version": "1.1.0", "server_id": "…", "name": "Casa", "needs_setup": false }
 ```
 
 ### `POST /setup` *(pubblica, solo se `needs_setup`)*
@@ -218,7 +219,8 @@ type AuthResponse = { token: string; session_id: string; user: User };
 Password: almeno 8 caratteri, massimo 200. Le sessioni durano 180 giorni dall'ultimo uso. Nome utente: 2–32 caratteri tra lettere minuscole, cifre, `.`, `_` e `-`;
 in ingresso maiuscole e spazi ai lati non contano.
 
-Freno ai tentativi su login, inviti, configurazione, `POST /me/password` e `DELETE /me`: 429 `rate_limited`. Una sessione già aperta non viene mai frenata.
+Freno ai tentativi su login, inviti, configurazione, `POST /me/password`, `DELETE /me` e le rotte dei dischi che chiedono la password (§12): 429 `rate_limited`. Una sessione già aperta non
+viene mai frenata.
 
 ### `GET /bootstrap`
 
@@ -235,6 +237,8 @@ type Bootstrap = {
 };
 type Addresses = { local: string[]; remote: string | null };   // URL completi "https://192.168.1.20:8443"
 ```
+
+`GET /server/qr` → `image/svg+xml`: il codice per collegare un altro dispositivo, `nass://pair?…` (§11). Dice solo dov'è il server e com'è il suo certificato: per entrare serve comunque la password.
 
 ### Profilo
 
@@ -383,6 +387,23 @@ Sempre `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`.
 Con `?playable=1` un audio che iOS non sa leggere (ogg, opus, wma…) viene servito convertito in AAC/M4A (sempre con `Range`, `ETag: "<id>-<rev>-m4a"`);
 gli altri file arrivano com'è l'originale. La conversione parte da sola dopo l'analisi del file, non al primo ascolto. Se chi ascolta arriva prima che sia finita, il server aspetta al massimo
 20 secondi, poi risponde 503 `not_ready` con `details.retry_after`; il lettore mostra "Preparo il brano…" e riprova. La conversione continua anche se il telefono si scollega, una sola per file.
+
+Con `?playable=aac` un audio viene convertito comunque, anche se iOS lo leggerebbe: è per i browser, che non aprono tutto ciò che apre un iPhone.
+Con `?inline=1` immagini e PDF arrivano con `Content-Disposition: inline`, da mostrare nella pagina; ogni altro tipo resta un allegato, perché HTML e SVG aperti da questo indirizzo
+potrebbero agire al posto di chi li guarda.
+
+#### Indirizzi per il browser
+
+Un lettore, un PDF o uno scaricamento in una pagina web non sanno mandare `Authorization`. `POST /files/{id}/link` → `{ "url", "expires_at" }`: `url`
+(`/api/v1/files/{id}/content?ticket=…`, relativo al server) apre quel file, e solo quello, con `GET` e `HEAD`; si possono aggiungere `&playable=…` e `&inline=1`. Vale 12 ore, finché dura
+la sessione che l'ha chiesto e fino al prossimo riavvio del server; permessi e cestino si ricontrollano a ogni richiesta. Quando non vale più la risposta è `401`: se ne chiede un altro.
+
+#### Più file insieme: `POST /downloads`
+
+`{ "file_ids": [...], "folder_ids": [...] }`, uno dei due o entrambi, al massimo 20.000 file in tutto → `201 { "url", "expires_at", "name", "count", "bytes" }`. `GET` di `url` (senza
+`Authorization`, come sopra; vale un'ora) dà un archivio ZIP non compresso, lungo `bytes`, che il server scrive mentre lo manda: niente `Range`. Le cartelle, solo le proprie, portano
+con sé quelle che contengono; i file che chi chiede non può vedere mancano, e il contenuto si decide di nuovo a ogni `GET`, con i permessi di quel momento. Due nomi uguali nella stessa
+cartella diventano `nome.pdf` e `nome (2).pdf`. Se un file sparisce a metà la connessione si interrompe: l'archivio non risulta mai completo. `422` se non c'è nulla da scaricare.
 
 ### 5.6 Miniature
 
@@ -580,7 +601,7 @@ Impostazioni: `trash_days` 30, `allow_unclassified` `true`.
 - `GET /admin/stats` → `{disk: {total, free}, files: {count, bytes}, trash: {count, bytes}, by_kind: [{kind, count, bytes}], by_class: [{class_id, count, bytes}], by_user: [{user_id, count, bytes}], server: {version, node, platform, arch, uptime, started_at, last_backup_at: number | null, nightly_backup: boolean}}`.
   `last_backup_at` è l'ultima copia fatta con `nass copia` su un altro disco; `nightly_backup` dice se deve partire da sola ogni notte. Chi amministra va avvisato quando la copia manca, e
   quando ha più di 3 giorni se parte ogni notte o più di 30 se si fa a mano
-- `GET /admin/activity?user=&kind=&limit=&cursor=` → `Page<Activity>`. `kind`: `file`, `event`, `playlist`, `auth`, `admin` (utenti, classi e impostazioni), `report` (segnalazioni)
+- `GET /admin/activity?user=&kind=&limit=&cursor=` → `Page<Activity>`. `kind`: `file`, `event`, `playlist`, `auth`, `admin` (utenti, classi, impostazioni e dischi), `report` (segnalazioni)
 
 ```ts
 type Activity = { id: string; at: number; user_id: string | null; action: string; target_type: string | null; target_id: string | null; target_name: string | null; detail: object };
@@ -588,7 +609,8 @@ type Activity = { id: string; at: number; user_id: string | null; action: string
 
 `action`: `auth.login auth.login_failed auth.invite_accepted auth.password_changed file.upload file.replace file.rename file.classify file.trash file.restore
 file.purge event.create event.update event.delete playlist.create playlist.delete user.create user.update user.grants user.invite user.delete
-class.create class.update class.grants class.delete settings.update report.file report.event report.playlist`.
+class.create class.update class.grants class.delete settings.update disk.archive disk.adopt disk.backup disk.no_backup disk.import disk.cleanup
+report.file report.event report.playlist`.
 Togliere una data, o una data e le successive, è `event.update` con `detail` `{scope, occurrence, removed: true}`: `event.delete` vuol dire che è sparito l'evento intero.
 Creare una persona scrive solo `user.create`, anche se nasce con un invito e dei permessi.
 
@@ -596,6 +618,7 @@ Creare una persona scrive solo `user.create`, anche se nasce con un invito e dei
 `file.rename`; `{from, to}` (id delle classi) in `file.classify`; `{count}`, senza `target_*`, quando un'operazione riguarda più file insieme; `{scope, occurrence}` per una data di un evento
 che si ripete, e `{restored: true}` quando si annulla un'eliminazione; `{role}` in `user.create`; i campi cambiati in `user.update`, `class.update` e `settings.update`;
 `{sessions: "closed"}` in `user.update` quando si scollegano i dispositivi; `{classes: n}` in `user.grants`; `{users: n}` in `class.grants`; `{reassigned_to}` (il nome) in `class.delete`;
+`{erased: true}` in `disk.archive` e `disk.backup` quando prima il disco è stato cancellato; `{count, bytes}`, quanti file sono entrati, in `disk.import`;
 `{reason, note?, owner_id, occurrence?}` in `report.*` (§11).
 
 Il registro non racconta all'amministratore ciò che elenchi e calendario gli nascondono: per i file privati, per gli eventi che prima o dopo la modifica stanno in una
@@ -611,10 +634,14 @@ event: change
 data: {"topics":["files"],"origin":"<session_id di chi ha fatto la modifica>"}
 ```
 
-`topics`: `files`, `folders`, `calendar`, `playlists`, `classes`, `me` (permessi o profilo cambiati → rifare `/bootstrap`), `users`.
+`topics`: `files`, `folders`, `calendar`, `playlists`, `classes`, `me` (permessi o profilo cambiati → rifare `/bootstrap`), `users`, `disks` (solo a chi amministra, §12).
 È solo un segnale: i dati si richiedono con le rotte normali. Arriva soltanto a chi è interessato dalla modifica. Verso lo stesso dispositivo passano almeno 2 secondi tra un segnale e l'altro: il
 primo parte subito, i seguenti si uniscono, e se vengono da sessioni diverse `origin` è `null`.
 L'app, l'app File e Condividi usano la stessa sessione: `origin` non va usato per ignorare un segnale.
+
+Prima di spegnersi per colpa del disco dei file, il server lo dice: un ultimo evento `away`, senza argomenti. Con `"away":"disk"` il disco si è staccato, e quando torna il server riparte da solo. Con
+`"away":"disk_error"` ha dato un errore grave: il server lo fa controllare e ricollegare, e riparte appena ha finito.
+Chi non conosce questo evento può ignorarlo: subito dopo il flusso si chiude, come per ogni altro spegnimento.
 
 Il flusso si chiude subito quando la sessione finisce (uscita, revoca, cambio password, invito accettato, utente disattivato o eliminato).
 Se alla riconnessione arriva 401 `unauthorized`, la sessione è finita.
@@ -660,3 +687,244 @@ Se alla riconnessione arriva 401 `unauthorized`, la sessione è finita.
 - L'elemento non cambia. A chi l'ha messo non arriva nulla, a meno che amministri: gli amministratori ricevono il segnale dal vivo `users`.
 - Se chi ha segnalato elimina l'account, la sua nota sparisce.
 - Le leggono solo gli amministratori, con `GET /admin/activity?kind=report`: app e pannello mostrano l'ultima già nella prima schermata dell'amministrazione, per sette giorni.
+
+## 12. Dischi (solo `role: admin`)
+
+I dischi collegati al computer su cui gira Mind: che cosa contengono, su quale stanno i file di Mind e su quale la copia di sicurezza, che cosa copiare in Mind. Il server non ha il permesso
+di toccarli: lo chiede a un aiutante, che c'è solo dove Mind è installato con `install.sh`, su un Linux con systemd. Altrove `available` è `false`, `reason` dice perché, e tutto il resto funziona.
+
+| Rotta | Che cosa fa |
+|---|---|
+| `GET /admin/disks` | i dischi, e ciò che si sta facendo |
+| `GET /admin/disks/pulse` | solo ciò che cambia mentre si lavora |
+| `GET /admin/disks/files` | che cosa contiene una cartella di un disco |
+| `POST /admin/disks/{id}/use` | ci mette i file di Mind, o la copia di sicurezza; oppure passa ai file di un altro Mind |
+| `POST /admin/disks/{id}/eject` | lo scollega: poi si può staccare |
+| `POST /admin/disks/backup/run` | fa adesso la copia di sicurezza |
+| `DELETE /admin/disks/backup` | smette di usare il disco delle copie |
+| `DELETE /admin/disks/previous` | elimina i file rimasti dopo uno spostamento |
+| `POST /admin/disks/job/stop` · `POST /admin/disks/job/retry` · `DELETE /admin/disks/job` | ferma il lavoro in corso · riprende quello finito male · chiude l'avviso |
+| `POST /admin/disks/import` · `DELETE /admin/disks/import` | copia in Mind i file di un disco · la ferma, o ne chiude l'avviso |
+
+Le rotte che cambiano qualcosa rispondono 200 con ciò che darebbe `GET /admin/disks` in quel momento. Aprire un disco lento può richiedere minuti.
+
+**Password.** Una pagina lasciata aperta non deve bastare per cancellare un disco, né per portarsi via i file di tutti. Serve `password`, quella di chi chiede, per cancellare (`erase: true`),
+scegliere o lasciare il disco delle copie, togliere dalla copia ciò che in Mind non c'è più (`accept_removed: true`), passare ai file di un altro Mind, eliminare i file di prima. Se manca 422
+`validation` con `fields.password`, se è sbagliata 401 `invalid_credentials`, dopo troppi errori 429 `rate_limited`.
+
+**Rifiuti.** 409 `disk_refused`: con i dischi come sono adesso non si può, e `details` è il `Reason` che dice perché (12.5). 503 `not_ready`: l'aiutante non risponde, e `details.reason` è uno dei
+valori di `reason` qui sotto. Per passare a un altro disco il server si spegne e si riaccende da solo: intanto la connessione è rifiutata.
+
+### 12.1 Che cosa c'è
+
+```ts
+type Disks = Common & {
+  available: true;
+  disks: Disk[];
+  archive: string | null;        // l'id di quello con i file di Mind; null se non si capisce qual è
+  // Quello delle copie, che ci sia o no: `disk` è il suo id, null se non è collegato. `elsewhere`: allora non è un disco di questo computer, per esempio sta sulla
+  // rete, e se ne sa solo la cartella. `managed`: lo collega Mind, e non una riga scritta a mano in /etc/fstab
+  backup: (Known & { disk: string | null; elsewhere: boolean; folder: string; last_seen_at: number | null; managed: boolean }) | null;
+  // I file rimasti dov'erano prima di uno spostamento. `can`: si possono eliminare
+  previous: (Known & { disk: string | null; bytes: number; moved_at: number; can: Verdict }) | null;
+  job: Job | null;               // 12.3
+  import: Import | null;         // 12.4
+  looking: boolean;              // sta ancora guardando che cosa contiene qualche disco
+  change: number;                // diverso quando cambiano i dischi, o il passo di un lavoro. Non con `import` e `copy`
+};
+type NoDisks = Common & {
+  available: false;
+  reason: "docker"               // in un contenitore i dischi del computer non si vedono
+        | "system"               // non è un Linux con systemd
+        | "off"                  // l'aiutante non c'è, o è spento
+        | "broken";              // c'è, e non risponde come dovrebbe
+};
+type Common = {
+  held: { files: number; bytes: number; others: number };       // quanto c'è in Mind, cestino compreso; `others`: appuntamenti e playlist
+  read_only: boolean;                                           // il disco con i file di Mind ha dato un errore, e il sistema lascia solo leggere
+  error_at: number | null;                                      // quando quel disco ha dato l'ultimo errore, se è successo da meno di 30 giorni
+  copy: Copy | null;                                            // l'ultima copia di sicurezza, 12.2
+  last_backup_at: number | null; nightly_backup: boolean;       // come in /admin/stats
+};
+
+type Known = {
+  title: string;                 // come chiamarlo: "Vacanze", "SanDisk Ultra"; due uguali si distinguono dalla fine del numero di serie
+  about: string;                 // che cos'è: "Disco USB da 1 TB"
+  name: string | null; kind: "disk" | "stick" | "card" | "memory" | "internal"; size: number;
+};
+type Disk = Known & {
+  id: string;                    // cambia ogni volta che lo si ricollega, come gli id delle parti: una richiesta vecchia non può toccare il disco sbagliato
+  key: string;                   // resta uguale: serve a riconoscerlo
+  serial: string | null;         // le ultime cifre
+  uses: ("system" | "archive" | "backup" | "previous" | "job" | "other")[];    // a che cosa serve adesso; vuoto: Mind non lo usa
+  parts: { id: string; key: string | null; label: string | null; format: string | null; size: number; used: number | null; free: number | null; readable: boolean }[];    // `key`: come per il disco
+  contents: Contents | null;     // null: non l'ha ancora guardato, oppure serve già a qualcosa e non lo guarda
+  mark: string;                  // riassume ciò che si vede qui: chi conferma lo rimanda, e se intanto è cambiato non si fa nulla
+  can: { look: Verdict; eject: Verdict; erase: Verdict; adopt: Verdict; archive: Choice; backup: Choice };
+};
+type Contents = {
+  state: "files" | "empty" | "blank" | "unreadable";            // `blank`: non c'è mai stato scritto nulla
+  why: "encrypted" | "mac" | "volume" | "program" | "format" | "broken" | "unknown" | null;    // perché non si legge
+  used: number | null; names: string[]; more: number;           // le prime cose che contiene, e quante altre ce ne sono
+  hidden: boolean;                                              // c'è anche una parte che non si legge
+  system: "windows" | "linux" | "raspberry" | "mac" | null;     // forse è il disco di un computer
+  mind: { what: "archive" | "copy" | "previous" | "arriving"; part: string; path: string[]; server_id: string; server_name: string;
+          ours: boolean; files: number | null; at: number | null; is_newer: boolean } | null;  // dati di Mind trovati lì; `ours`: di questo
+};
+
+type Reason = { code: string } & object;                        // un codice di 12.5, e i suoi numeri
+type Verdict = { ok: true } | ({ ok: false } & Reason);         // si può, o perché no
+type Choice = { ok: true; erase: boolean; room: number }        // `erase`: prima va cancellato; `room`: quanto spazio ci sarebbe per Mind
+            | ({ ok: false } & Reason);
+```
+
+`GET /admin/disks/pulse` → `{available: true, job, import, copy, looking, change}`, oppure `{available: false, reason, copy}`. Costa poco: si chiede ogni 2 secondi finché c'è un lavoro, una
+copia o un'importazione in corso, o `looking`. Quando una di queste cose finisce, o `change` non è più quello che si ha, si rilegge tutto. Il resto del tempo basta il segnale dal vivo `disks` (§9).
+
+`GET /admin/disks/files?part=<id>&path=DCIM&path=100APPLE&from=0` → la cartella `DCIM/100APPLE` di quella parte, prima le cartelle e poi i file, in ordine alfabetico:
+
+```ts
+type DiskFolder = {
+  entries: { name: string; kind: "folder" | "file"; size: number; modified_at: number }[];     // al massimo 1000
+  next: number | null;           // il `from` della pagina dopo
+  skipped: number;               // quanti nomi non si riescono a leggere, in tutta la cartella
+  hidden: number;                // quante cose nascoste ci sono, che non si elencano: il loro nome comincia con un punto
+  mind: boolean;                 // ci sono anche dati di Mind: da qui non si aprono, dentro ci sono i file privati di tutti
+};
+```
+
+- Senza `path` è la cartella principale. Mancano i file nascosti, i collegamenti, e ciò che i sistemi mettono da soli in ogni disco.
+- `name` è scritto com'è sul disco e va rimandato identico: se cambia la forma di un accento la cartella non si trova più.
+- Un disco FAT32 non dice di quale fuso sono le sue date: valgono in quello di chi chiede (`Time-Zone`, §1), come quando lo si collega al proprio computer.
+- Di un disco che serve già a Mind o al sistema non si guarda nulla: 409 `gone`, come per una cartella che non c'è.
+
+### 12.2 Che cosa se ne può fare
+
+- `POST /admin/disks/{id}/use` `{as, mark, erase, lose_mind_data?, password?}`. `mark` è quello che il disco aveva quando si è chiesta conferma. Il lavoro comincia, e si segue in `job`.
+  - `as: "archive"`: sposta lì i file di Mind. Li copia a server acceso e li rilegge; poi il server si spegne per il tempo di copiare le ultime novità, e riparte dal disco nuovo. Quelli di
+    prima restano dov'erano (`previous`).
+  - `as: "backup"`: ci fa la copia di sicurezza, subito e poi ogni notte.
+  - `as: "adopt"`: passa ai file di un altro Mind che stanno già lì (`contents.mind`), per esempio dopo aver rifatto la scheda SD. Solo se in questo non c'è ancora nulla: né file, né
+    appuntamenti, né playlist. `erase` è `false`.
+  - `erase: true`: prima cancella tutto. Serve se lo dice `can.archive` o `can.backup`, e si può chiedere se `can.erase` lo permette. Se ci sono dati di Mind vuole anche `lose_mind_data: true`.
+- `POST /admin/disks/{id}/eject`: quando risponde, il disco si può staccare. Vale anche per quello delle copie: appena lo si riattacca si usa di nuovo.
+- `POST /admin/disks/backup/run` `{accept_removed?, password?}`: si segue in `copy`, non in `job`. Se in Mind manca più di metà di ciò che la copia contiene finisce con `many_removed`; con
+  `accept_removed: true` va avanti lo stesso, e quei file spariscono anche da lì: per questo vuole la password.
+- `DELETE /admin/disks/backup` `{password}`: le copie già fatte restano sul disco.
+- `DELETE /admin/disks/previous` `{password, forget?}`. Con `forget: true` se ne dimentica soltanto, e quei file restano dove sono: per quando il loro disco non c'è più, o per spostare di nuovo i
+  file senza eliminare quelli di prima. Se lo spostamento ne aveva lasciato indietro qualcuno che non si leggeva, `can` è `unreadable_files` e non si eliminano: forse da lì si recupera ancora.
+
+```ts
+type Copy = {
+  state: "running" | "done" | "failed";
+  step: "copy" | "check";        // la prima copia su un disco nuovo alla fine si rilegge tutta, e i numeri ricominciano da zero
+  started_at: number; at: number;
+  files: number; of_files: number; bytes: number; of_bytes: number;            // mentre copia, di quelli che mancavano; alla fine, tutto ciò che la copia contiene
+  code: string | null;           // perché è finita male, con accanto i suoi numeri: many_removed (removed, of), unplugged, no_space (needed, room), read_only,
+                                 // disk_errors, taken (in quella cartella c'è altro, o la copia di un altro Mind), failed; o unreadable_files (count, names): la
+                                 // copia c'è, ma di quei file il contenuto non si legge più nemmeno in Mind
+};
+```
+
+### 12.3 I lavori
+
+```ts
+type Job = {
+  id: string; kind: "archive" | "adopt" | "backup" | "cleanup" | "discard";    // `discard`: toglie ciò che uno spostamento non riuscito aveva già copiato
+  disk: Known & { id: string | null };                                         // com'era quando si è cominciato
+  state: "running" | "switching" | "done" | "failed" | "stopped";              // `switching`: il server sta per spegnersi, o è spento
+  step: "wait" | "erase" | "connect" | "copy" | "check" | "switch" | "clean";
+  reason: Reason | null;         // perché è finito male
+  done: number; total: number;   // in byte
+  left: number | null;           // in secondi, a occhio
+  started_at: number; at: number;
+  resumed: boolean;              // è ripartito dopo che era mancata la corrente
+  can_stop: boolean; can_retry: boolean;
+};
+```
+
+Uno alla volta. Li fa un programma a parte, che va avanti a server spento e riprende da solo se manca la corrente. Quando è finito resta in `job` finché qualcuno non chiude l'avviso. Se è finito
+male lasciando qualcosa a metà, va prima ripreso o lasciato perdere: fino ad allora a chi ne vuole cominciare un altro si risponde `busy`.
+
+- `POST /admin/disks/job/stop`, se `can_stop`: i file di Mind restano dov'erano.
+- `POST /admin/disks/job/retry` `{accept_losses?}`, se `can_retry`: continua da dov'era arrivato. Dopo `unreadable_files`, con `accept_losses: true` va avanti senza quei contenuti; se
+  intanto sono diventati di più, si ferma e lo chiede di nuovo. Un `adopt` non si riprende se in questo Mind è arrivato qualcosa (`not_empty`): resterebbe indietro.
+- `DELETE /admin/disks/job`: chiude l'avviso. Dopo uno spostamento finito male, prima toglie dal disco ciò che aveva già copiato. Se invece i file erano già passati al disco nuovo, e quello è
+  tornato, il lavoro finisce: diventa `done`, e l'avviso si chiude la volta dopo.
+
+### 12.4 Copiare in Mind i file di un disco
+
+`POST /admin/disks/import` `{part, path: string[], names: string[] | null, class_ids: string[]}`. `path` è una cartella del disco, `names` quali sue voci (al massimo 10.000): file, o cartelle con
+tutto ciò che contengono. `null` vuol dire tutte. Sul disco non cambia nulla.
+
+```ts
+type Import = {
+  id: string; user_id: string;                   // di chi sono i file: la cartella dove finiscono la apre solo lui
+  disk: { id: string; title: string; about: string };
+  state: "counting" | "running" | "done" | "stopped" | "failed";
+  found: { files: number; bytes: number };       // quanti file si sono scelti, e quanti byte ci sono da copiare: crescono mentre li conta
+  done: { files: number; bytes: number };        // già copiati; nei byte c'è anche il file a metà
+  skipped: { already: number;                    // copiati un'altra volta, e in Mind ci sono ancora
+             trashed: number;                    // copiati un'altra volta, e adesso nel cestino: restano lì
+             unreadable: number };               // non si leggono, continuano a cambiare, o sono spariti dopo il conteggio
+  current: string | null;                        // il file che sta copiando: "DCIM/100APPLE/IMG_0001.HEIC"
+  left: number | null;                           // in secondi; null finché non si è visto quanto va veloce
+  error: Reason | null;                          // con `failed`
+  started_at: number; finished_at: number | null;
+  folder: { id: string; name: string } | null;   // dove finiscono; null se non è ancora nata, o se l'hanno eliminata
+};
+```
+
+- Prima li conta, poi guarda se ci stanno (nello spazio che resta, e in quello concesso a chi li importa), poi li copia uno alla volta. A che punto è: `done.files` più i tre di `skipped`, su
+  `found.files`.
+- Sono di chi li importa, e finiscono in una sua cartella con il nome del disco, con dentro le stesse cartelle, tranne quelle vuote: se c'è già si usa quella. I nomi si ripuliscono come sempre
+  (5.2), ciò che sul disco sta più in fondo di 40 cartelle resta nell'ultima possibile, e la data è quella che il file ha sul disco.
+- `class_ids` vale per tutti, con le regole di un caricamento (5.4): quando le classi sono obbligatorie un elenco vuoto è 422 `class_required`, e la prima dà il modello del nome. Le
+  `default_class_ids` delle cartelle qui non contano.
+- **Rifarla non fa doppioni**, nemmeno dopo mesi o dopo aver riattaccato il disco: un file si riconosce dal disco, dal posto, dalla dimensione e dalla data. Quindi, se si ferma a metà, si rifà e
+  continua da lì. Un file cambiato sul disco entra come file nuovo, e quello di prima resta; uno eliminato per sempre entra di nuovo. Ognuno ha i suoi: due persone che importano lo stesso disco
+  ne hanno una copia ciascuna.
+- Va avanti anche a pagina chiusa, e la vede chiunque amministri. Si ferma (`stopped`) se chi l'ha chiesta non amministra più, e quando il server si spegne: allora si perde anche l'avviso, ma non i
+  file già entrati.
+- `failed` ha in `error`: `unplugged`, se il disco si è staccato o non legge più nulla; `no_space` o `quota`, con `needed` (quanto manca da copiare) e `room` (quanto posto c'è); `failed` per il
+  resto, con in `message`, se c'è, la regola che ha detto di no: per esempio una classe eliminata a metà. Un file che non si legge invece non ferma gli altri.
+- `DELETE /admin/disks/import` la ferma: i file già entrati restano, quello a metà no. Quando è finita, chiude l'avviso.
+- Una alla volta. Intanto quel disco si può solo guardare (`busy` con `by: "import"`, anche in `can`), e i file di Mind non cambiano disco: `archive` e `adopt` sono `busy` su tutti. Al contrario, mentre
+  un lavoro `archive` o `adopt` va avanti una copia non comincia (`busy` con `by: "job"`): alla fine il server si spegne, e la fermerebbe a metà. Da un disco che serve già a qualcosa non si copia:
+  il rifiuto è quello di `can.look`.
+- Nel registro scrive una riga sola, `disk.import`, quando finisce e se è entrato qualcosa. Il segnale `disks` parte quando comincia e quando finisce.
+
+### 12.5 Perché no
+
+I `code` di un `Reason`, con ciò che portano con sé:
+
+| code | Quando |
+|---|---|
+| `system` `archive_here` `backup_here` `used` | il disco serve già: ci stanno il sistema, i file di Mind, la copia di sicurezza, o lo usa quel computer per altro |
+| `previous` | ci sono ancora i file rimasti da uno spostamento: si eliminano, o si toglie il loro avviso (`forget`), e poi si può |
+| `read_only` | è protetto da scrittura. Per un `cleanup`: da quello di prima non si riesce a togliere nulla, perché ormai si può solo leggere |
+| `too_small` | non basta: `needed`, `room` |
+| `format` | in quel formato (`format`) da qui non si può usare |
+| `nothing` | non c'è niente da aprire, o non c'è l'archivio che si voleva |
+| `folder` `newer` `not_empty` | non si passa a quell'archivio: la sua cartella ha un nome che da qui non si può usare, viene da una versione più nuova, o questo Mind ha già dei file, degli appuntamenti o delle playlist |
+| `unseen` | non ha ancora finito di guardare che cosa contiene |
+| `replug` | contiene qualcosa, ed è collegato da più di un quarto d'ora: prima di cancellarlo va staccato e riattaccato, così è sicuro quale sia |
+| `internal` | sta dentro il computer: da qui non si stacca, e se contiene qualcosa non si cancella |
+| `twin` `unknown_system` | non si cancella nulla: ce n'è un altro che non si distingue da questo (una copia esatta non si può nemmeno usare com'è); non si capisce su quale disco sta il sistema |
+| `missing_program` | sul computer manca `program`: lo installa il pacchetto `package` |
+| `mind_data` | contiene dati di Mind, e manca `lose_mind_data: true` |
+| `busy` | si aspetta che finisca `by`: `job`, `copy`, `update` (Mind si sta aggiornando), `import` |
+| `changed` | il disco non c'è più, o non è più com'era; o il computer si è riacceso prima di cominciare a cancellarlo. Si rilegge l'elenco |
+| `desktop` `in_use` | è aperto nel desktop di quel computer; lo sta usando un altro programma |
+| `gone` | non c'è ciò che si chiede: quella cartella, un lavoro da fermare o da riprendere, un disco delle copie, i file di prima |
+| `unreadable` | il disco dà errore mentre si legge; in `can.adopt`, di quell'archivio non si riesce a leggere di chi è |
+| `dirty` | Windows non l'ha chiuso bene: non ci si può scrivere |
+| `unplugged` | si è scollegato; `from: true` se è quello da cui si copiava. Per un `cleanup` è uno dei due |
+| `no_space` | si è riempito: `needed` e `room`, quando si sanno |
+| `disk_errors` `fake` | dà errori, o non conserva ciò che riceve (`from: true` se è quello da cui si copiava). Per un `cleanup` è uno dei due, e i file di prima restano finché quello nuovo non torna a scrivere; dichiara più spazio (`claimed`) di quanto ne ha (`real`) |
+| `damaged` | il controllo del disco ha trovato un danno che da solo non sa riparare: com'è non si può collegare, si può solo cancellare |
+| `erase_interrupted` | è rimasto cancellato a metà: si sceglie di nuovo |
+| `unreadable_files` | dal disco di prima non si leggono più dei contenuti: quanti (`count`), e i primi (`names`). Per un `cleanup`: mancano in quello nuovo, e allora i file di prima non si toccano |
+| `not_starting` | con i file nuovi il server non parte |
+| `quota` | solo in `import.error`: `needed`, `room` |
+| `failed` | tutto il resto: il motivo è nel registro del computer |

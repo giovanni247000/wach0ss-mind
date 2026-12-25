@@ -1,30 +1,18 @@
 import { strict as assert } from 'node:assert';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { request } from 'node:https';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { copyArchive } from '../src/backup.ts';
+import { copyArchive } from '../src/copy.ts';
 import { SCHEMA_VERSION } from '../src/core/schema.ts';
 import { archive, modeOf } from './cli-help.ts';
-import { linux, type Linux } from './cli-linux.ts';
+import { call, linux, type Linux } from './cli-linux.ts';
 
 // deploy/install.sh e il comando `nass` che installa, su un Linux finto. I dischi e Node.js sono in cli-installazione-dischi.test.ts.
 
 const HOME = 'var/lib/nass';
 const idIn = (pi: Linux): string => /^NASS_SERVER_ID=(.*)$/m.exec(pi.read('etc/nass/nass.env'))![1]!;
-
-/** Una richiesta al server acceso dal finto systemctl. */
-function call(pi: Linux, method: string, path: string, body?: object): Promise<any> {
-  return new Promise((done, fail) => {
-    const req = request({ host: '127.0.0.1', port: pi.port, method, path: `/api/v1${path}`, rejectUnauthorized: false, headers: { 'Content-Type': 'application/json' } }, (res) => {
-      let text = '';
-      res.setEncoding('utf8').on('data', (chunk: string) => (text += chunk)).on('end', () => (res.statusCode === 200 ? done(JSON.parse(text)) : fail(new Error(`${res.statusCode} ${text}`))));
-    });
-    req.on('error', fail).end(body && JSON.stringify(body));
-  });
-}
 
 /** Un server appena riacceso ci mette un momento a rispondere. */
 async function answers(pi: Linux): Promise<{ version: string; server_id: string; name: string }> {
@@ -42,7 +30,7 @@ async function answers(pi: Linux): Promise<{ version: string; server_id: string;
 // indietro quella buona andrebbe persa.
 test('chi cambia il database cambia anche la versione', () => {
   const { version } = JSON.parse(readFileSync(join(import.meta.dirname, '../package.json'), 'utf8'));
-  const schemas: Record<string, number> = { '1.0.0': 2 };
+  const schemas: Record<string, number> = { '1.0.0': 2, '1.1.0': 2 };
   assert.equal(schemas[version], SCHEMA_VERSION, 'alza la versione in package.json, e aggiungila qui');
 });
 
@@ -54,13 +42,12 @@ describe('install.sh', { concurrency: 2 }, () => {
     for (const path of ['opt/nass', 'opt/nass/src', 'opt/nass/node/bin', 'etc/nass', 'usr/local/bin/nass']) assert.equal(modeOf(pi.path(path)), '755', path);
     assert.match(said, /== Fatto\n[\s\S]*inquadra questo codice QR/);
     assert.ok(!said.includes('Da fare:'));
-    assert.deepEqual(pi.asked('apt-get').map((line) => line.split(' ')[1]), ['update', 'install']);
-    assert.match(pi.asked('apt-get install')[0]!, / libvips-tools .* libheif-plugin-libde265$/);
+    assert.deepEqual([pi.asked('apt-get update').length, pi.asked('apt-get install').length], [1, 1]);
+    assert.match(pi.asked('apt-get install')[0]!, / libvips-tools .* fdisk e2fsprogs libheif-plugin-libde265 f3$/);
     assert.equal(pi.asked('useradd').length, 1);
     assert.equal(modeOf(pi.path(HOME)), '700');
     assert.equal(modeOf(pi.path('etc/nass/nass.env')), '640');
-    assert.ok(existsSync(join(pi.fake, 'acceso-nass')), 'il servizio parte con il computer');
-    assert.ok(!existsSync(join(pi.fake, 'acceso-nass-copia.timer')));
+    assert.deepEqual(['nass', 'nass-dischi-lavoro', 'nass-dischi.socket', 'nass-copia.timer'].map(pi.enabled), [true, true, true, false], 'che cosa parte con il computer');
     const id = idIn(pi);
     assert.equal((await answers(pi)).server_id, id);
 

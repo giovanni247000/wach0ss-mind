@@ -3,17 +3,23 @@
 
 [Unit]
 Description=Mind: file, calendario e musica
-# Il disco dei dati si aspetta, ma non si pretende: con RequiresMountsFor, se manca, il servizio non partirebbe nemmeno quando torna.
-# Così invece il server parte, spiega che non trova l'archivio, si ferma e ci riprova ogni dieci secondi.
-After=network.target @DISCO@
+# Quale disco aspettare sta in nass.service.d/50-dischi.conf, e solo se i file non sono sul disco del sistema. Si aspetta, ma non si pretende: con
+# RequiresMountsFor, se manca, il servizio non partirebbe nemmeno quando torna. Così invece il server parte, spiega che non trova l'archivio, si ferma e ci
+# riprova ogni dieci secondi; e ogni volta systemd prova anche a ricollegare il disco.
+After=network.target
 StartLimitIntervalSec=0
+# Mentre i file passano a un altro disco il server resta spento, anche se qualcuno prova ad accenderlo. Il divieto lo toglie chi li sposta.
+ConditionPathExists=!/run/nass-dischi/fermo
 
 [Service]
 User=nass
 UMask=0077
 EnvironmentFile=/etc/nass/nass.env
 ExecStartPre=-+/opt/nass/deploy/annuncio.sh
+ExecStartPre=-+/opt/nass/deploy/ricollega.sh prima
 ExecStart=/opt/nass/node/bin/node --disable-warning=ExperimentalWarning /opt/nass/src/main.ts
+# Se il disco dei file ha dato un errore grave, prima di ripartire va controllato e ricollegato.
+ExecStopPost=-+/opt/nass/deploy/ricollega.sh
 Restart=always
 RestartSec=10
 # Allo spegnimento si avvisa solo il server: ai programmi che sta usando pensa lui, e un'anteprima interrotta si rifà.

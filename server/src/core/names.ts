@@ -81,3 +81,39 @@ export const searchTerms = (query: string): string[] =>
     .filter(Boolean)
     .slice(0, 12)
     .map((t) => `%${t.replace(/[\\%_]/g, '\\$&')}%`);
+
+// ---------------------------------------------------------------- Nomi per un altro disco
+
+/** Quanto può essere lungo un nome su Linux, in byte. Un emoji ne occupa quattro. */
+const LONGEST = 255;
+
+/** Un nome che si può scrivere su qualunque disco, anche di Windows. */
+function portable(name: string): string {
+  const clean = cleanName(name).replace(/[<>:"|?*]/g, '_') || 'Senza nome';
+  return /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(clean) ? `_${clean}` : clean;
+}
+
+function shorten(stem: string, end: string): string {
+  const letters = [...new Intl.Segmenter('it', { granularity: 'grapheme' }).segment(stem)].map(({ segment }) => segment);
+  while (Buffer.byteLength(letters.join('') + end) > LONGEST) letters.pop();
+  return letters.join('').trimEnd() + end;
+}
+
+/** Sceglie nomi mai uguali nella stessa cartella, neanche per un Mac o per Windows, che non distinguono le maiuscole. */
+export class Names {
+  #taken = new Set<string>();
+  #next = new Map<string, number>();
+
+  pick(folder: string, wanted: string): string {
+    const { stem, ext } = splitExt(portable(wanted));
+    const first = `${folder}/${nameKey(wanted)}`;
+    for (let n = this.#next.get(first) ?? 1; ; n++) {
+      const name = shorten(stem, `${n > 1 ? ` (${n})` : ''}${ext && `.${ext}`}`);
+      const key = `${folder}/${nameKey(name)}`;
+      if (this.#taken.has(key)) continue;
+      this.#taken.add(key);
+      this.#next.set(first, n + 1);
+      return name;
+    }
+  }
+}

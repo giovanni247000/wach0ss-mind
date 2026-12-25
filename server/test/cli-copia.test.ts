@@ -3,7 +3,8 @@ import { closeSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFi
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { asOwner, copyArchive, objectNames, objectPath } from '../src/backup.ts';
+import { asOwner, objectNames, objectPath } from '../src/backup.ts';
+import { copyArchive } from '../src/copy.ts';
 import { archive, assertWhole, contents, elsewhere, envOf, expect, objectOf, refuses, rows, start, temp } from './cli-help.ts';
 import { startNass } from './help.ts';
 import { noise, sha256, until } from './upload-help.ts';
@@ -144,7 +145,8 @@ test('se si rovina il database della copia, non si consiglia di toccare quello d
   const { nass, copy, home } = await archive(t);
   await copyArchive(nass.dir, copy);
   const env = envOf(nass);
-  const damage = (): void => writeFileSync(join(copy, 'nass.db'), noise(50_000));
+  // Anche il byte che direbbe se ci ha lavorato un server.
+  const damage = (): void => writeFileSync(join(copy, 'nass.db'), noise(50_000).fill(2, 18, 20));
   const isCopyOnly = new RegExp(`Il database della copia in ${copy} è rovinato\\. Per rifarla: {2}nass copia ${copy}`);
   damage();
   for (const args of [['controlla', copy], ['controlla', copy, '--sha256']]) {

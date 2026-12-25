@@ -1,0 +1,2 @@
+# Scritto da install.sh. Quando si collega un disco, nass-copia-ritorno.service guarda se è quello delle copie di Mind.
+ACTION=="add", SUBSYSTEM=="block", ENV{ID_FS_USAGE}=="filesystem", ENV{SYSTEMD_WANTS}+="nass-copia-ritorno.service"

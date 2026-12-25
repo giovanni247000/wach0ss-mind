@@ -14,8 +14,9 @@
 
 <p align="center"><a href="https://github.com/giovanni247000/wach0ss-mind/actions/workflows/prove.yml"><img src="https://github.com/giovanni247000/wach0ss-mind/actions/workflows/prove.yml/badge.svg" alt="Prove"></a></p>
 
-Qui c'è il **server**: un programma gratuito che gira su un Raspberry Pi, un mini PC o un vecchio portatile con Linux. Le persone che inviti lo usano dall'app per iPhone
-[Wach0ss - Mind](https://apps.apple.com/app/id6851924038), in arrivo sull'App Store. I file restano a casa tua: niente abbonamenti, niente pubblicità, niente servizi di altri in mezzo.
+Qui c'è il **server**: un programma gratuito che gira su un Raspberry Pi, un mini PC o un vecchio portatile con Linux. Le persone che inviti lo usano dal computer, con il browser, e
+dall'app per iPhone [Wach0ss - Mind](https://apps.apple.com/app/id6851924038), in arrivo sull'App Store. I file restano a casa tua: niente abbonamenti, niente pubblicità, niente servizi di
+altri in mezzo.
 
 ## Installazione
 
@@ -25,11 +26,12 @@ Un comando solo, nel terminale del computer Linux:
 git clone https://github.com/giovanni247000/wach0ss-mind.git && sudo bash wach0ss-mind/install.sh
 ```
 
-Dice che cosa sta per fare, aspetta la tua conferma e alla fine mostra un codice QR: inquadralo con l'app, scegli nome e password, e amministri il server.
+Dice che cosa sta per fare, aspetta la tua conferma e alla fine mostra un codice QR: inquadralo con l'app, scegli nome e password, e amministri il server. Senza iPhone si fa lo stesso dal
+browser, all'indirizzo scritto sotto il codice.
 
 - **Che cosa serve**: Raspberry Pi 3, 4 o 5, oppure un PC, con Raspberry Pi OS, Debian o Ubuntu **a 64 bit**. Con un altro Linux si può usare [Docker](docs/INSTALLAZIONE.md#con-docker).
-- **L'app** vuole un iPhone con iOS 26.1 o successivo, cioè dall'iPhone 11 in poi.
-- **I file su un disco esterno**: aggiungi in fondo `--dati /mnt/disco/nass`, con il percorso del tuo disco. [Come prepararlo](docs/INSTALLAZIONE.md#un-disco-per-i-file).
+- **Un disco esterno**, per i file o per le copie di sicurezza: collegalo quando vuoi e apri la pagina «Dischi» dal browser. Lo prepara Mind, e ci sposta i file da solo.
+- **L'app** vuole un iPhone con iOS 26.1 o successivo, cioè dall'iPhone 11 in poi. La pagina web, un browser aggiornato.
 - **«git: command not found»**: prima `sudo apt update && sudo apt install -y git`.
 
 Per aggiornare, dalla stessa cartella:
@@ -47,8 +49,10 @@ La [guida all'installazione](docs/INSTALLAZIONE.md) spiega anche come raggiunger
 - **Permessi** persona per persona e classe per classe: solo guardare, aggiungere, modificare i propri o quelli di tutti, eliminare.
 - **Calendario condiviso** con classi proprie, inviti, ripetizioni e promemoria. Un impegno privato agli altri appare come «Occupato».
 - **Musica**: album, artisti e playlist dai brani dell'archivio, anche a telefono bloccato e senza rete.
+- **Dal computer**, nel browser: lo stesso archivio, lo stesso calendario, la stessa musica. I file e le cartelle si trascinano dentro, e si scaricano anche tutti insieme.
 - **Su iPhone**: app File, menu Condividi, widget, Siri e Comandi Rapidi, scansioni, notifiche.
-- **Sul server**: anteprime di foto, video e PDF, cestino, copie di sicurezza e ripristino, pannello web per chi amministra, esportazione di tutto in cartelle normali.
+- **Dischi**: chi amministra li gestisce dal browser. Li prepara, li collega e li scollega, ci sposta i file di Mind, ci fa una copia di sicurezza ogni notte, o ne importa il contenuto.
+- **Sul server**: anteprime di foto, video e PDF, cestino, ripristino delle copie, esportazione di tutto in cartelle normali.
 
 ## Il comando `nass`
 
@@ -68,7 +72,7 @@ Sul server si chiama `nass`. `nass aiuto` elenca tutto; questi sono i più usati
 Node.js e SQLite, senza nessuna libreria esterna; le anteprime le fanno ffmpeg, libvips e Poppler, installati con apt. Il traffico è sempre cifrato, e l'app riconosce il server dalla sua
 impronta. Le prove girano a ogni modifica su Ubuntu e Debian, x64 e arm64, e comprendono un'installazione intera.
 
-Per dargli un'occhiata senza installarlo, con Node 24.7 o successivo: parte un server con persone, file e appuntamenti inventati, e il suo pannello web.
+Per dargli un'occhiata senza installarlo, con Node 24.7 o successivo: parte un server con persone, file e appuntamenti inventati, e la sua pagina web.
 
 ```bash
 git clone https://github.com/giovanni247000/wach0ss-mind.git
@@ -81,8 +85,8 @@ cd wach0ss-mind/server && npm test
 
 | | |
 |---|---|
-| `server/` | il programma, il pannello web, gli script di installazione e le prove |
-| `docs/API.md` | come parlano l'app e il server |
+| `server/` | il programma, la pagina web, gli script di installazione e le prove |
+| `docs/API.md` | come parlano il server, l'app e la pagina web |
 | `docs/RICORRENZE.md` | le regole degli appuntamenti che si ripetono |
 | `site/` | le pagine di [giovanni247000.github.io/wach0ss-mind](https://giovanni247000.github.io/wach0ss-mind/) |
 
@@ -93,9 +97,9 @@ permesso. È offerto così com'è, senza garanzie: [LICENSE](LICENSE).
 
 ## English
 
-Wach0ss - Mind is a file archive, a shared calendar and a music library for a home or a small office. This is the **server**, a free program for Linux; people use it from the iPhone app
-[Wach0ss - Mind](https://apps.apple.com/app/id6851924038), coming soon to the App Store. Files stay on your own computer: no subscriptions, no ads, no third-party services. The app,
-the server and the guide are in Italian. The app needs an iPhone with iOS 26.1 or later (iPhone 11 or newer).
+Wach0ss - Mind is a file archive, a shared calendar and a music library for a home or a small office. This is the **server**, a free program for Linux; people use it from any computer's web browser and
+from the iPhone app [Wach0ss - Mind](https://apps.apple.com/app/id6851924038), coming soon to the App Store. Files stay on your own computer: no subscriptions, no ads, no third-party
+services. The app, the web page, the server and the guide are in Italian. The app needs an iPhone with iOS 26.1 or later (iPhone 11 or newer).
 
 On a Raspberry Pi 3, 4 or 5, or on a PC, with 64-bit Raspberry Pi OS, Debian or Ubuntu:
 
@@ -103,7 +107,8 @@ On a Raspberry Pi 3, 4 or 5, or on a PC, with 64-bit Raspberry Pi OS, Debian or 
 git clone https://github.com/giovanni247000/wach0ss-mind.git && sudo bash wach0ss-mind/install.sh
 ```
 
-It says what it is about to do, asks for your confirmation and, at the end, shows a QR code to scan with the app. To keep the files on another disk add `--dati /mnt/disk/nass`.
+It says what it is about to do, asks for your confirmation and, at the end, shows a QR code to scan with the app, and the address to open in a browser. External disks, for files or backups,
+are set up later from the web page.
 
 [Support](https://giovanni247000.github.io/wach0ss-mind/assistenza.html) · [Privacy policy](https://giovanni247000.github.io/wach0ss-mind/privacy-en.html) ·
 © 2026 Giovanni Rocco, all rights reserved: free to install and use, not to redistribute. See [LICENSE](LICENSE).

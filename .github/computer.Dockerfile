@@ -6,7 +6,7 @@ FROM debian:${DEBIAN}
 # Le immagini di Docker vietano ai servizi di partire quando si installano: un computer vero no.
 RUN rm -f /usr/sbin/policy-rc.d \
  && apt-get update \
- && apt-get install -y --no-install-recommends systemd systemd-sysv dbus sudo git ca-certificates \
+ && apt-get install -y --no-install-recommends systemd systemd-sysv udev dbus sudo git ca-certificates \
  && useradd --create-home --shell /bin/bash prova \
  && echo 'prova ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/prova
 

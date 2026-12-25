@@ -1,3 +1,13 @@
+/** Vicino a un bordo ciò che contiene l'elenco scorre: a quanti punti si comincia, e di quanti si va al più per ogni fotogramma. */
+const EDGE = 48;
+const STEP = 14;
+
+/** Ciò che scorre intorno a un elenco: una parte della pagina, o la pagina intera. */
+function scrollerOf(/** @type {HTMLElement} */ list) {
+  for (let at = list.parentElement; at && at !== document.body; at = at.parentElement) if (at.scrollHeight > at.clientHeight && /auto|scroll/.test(getComputedStyle(at).overflowY)) return at;
+  return document.documentElement;
+}
+
 /**
  * Rende ordinabile un elenco: si trascina la maniglia (`.grip`), oppure la si raggiunge con Tab e si usano le frecce.
  * @param {HTMLElement} list ogni figlio ha `data-id` e contiene una maniglia
@@ -33,15 +43,32 @@ export function sortable(list, onorder) {
       return box.top + box.height / 2;
     };
     const over = new AbortController();
+    const scroller = scrollerOf(list);
+    let frame = 0;
+    /** La riga va dov'è il puntatore, anche se ha corso; e finché sta vicino a un bordo, l'elenco scorre. */
+    const follow = (/** @type {number} */ clientY) => {
+      cancelAnimationFrame(frame);
+      for (let steps = list.children.length; steps > 0; steps--) {
+        const [previous, next] = [item.previousElementSibling, item.nextElementSibling];
+        if (previous && clientY < middle(previous)) up(item);
+        else if (next && clientY > middle(next)) down(item);
+        else break;
+      }
+      const { top, bottom } = scroller.getBoundingClientRect();
+      const by = Math.min(0, clientY - Math.max(0, top) - EDGE) + Math.max(0, clientY - Math.min(innerHeight, bottom) + EDGE);
+      if (!by) return;
+      frame = requestAnimationFrame(() => {
+        const before = scroller.scrollTop;
+        scroller.scrollTop += Math.max(-STEP, Math.min(STEP, by / 4));
+        if (scroller.scrollTop !== before) follow(clientY);
+      });
+    };
     grip.setPointerCapture(event.pointerId);
     list.classList.add('sorting');
     item.classList.add('moving');
-    grip.addEventListener('pointermove', ({ clientY }) => {
-      const [previous, next] = [item.previousElementSibling, item.nextElementSibling];
-      if (previous && clientY < middle(previous)) up(item);
-      else if (next && clientY > middle(next)) down(item);
-    }, { signal: over.signal });
+    grip.addEventListener('pointermove', ({ clientY }) => follow(clientY), { signal: over.signal });
     const finish = (/** @type {boolean} */ keep) => {
+      cancelAnimationFrame(frame);
       over.abort();
       list.classList.remove('sorting');
       item.classList.remove('moving');

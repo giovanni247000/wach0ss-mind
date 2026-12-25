@@ -3,7 +3,8 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, r
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { copyArchive, dailyBackup, objectPath, restoreArchive, snapshot } from '../src/backup.ts';
+import { dailyBackup, objectPath, restoreArchive, snapshot } from '../src/backup.ts';
+import { copyArchive } from '../src/copy.ts';
 import { archive, assertWhole, envOf, expect, modeOf, objectOf, refuses, rows, wake } from './cli-help.ts';
 import { Client, startNass, type Reply } from './help.ts';
 import { noise, sha256, until } from './upload-help.ts';
@@ -126,6 +127,18 @@ test('ripristinare non sovrascrive mai un archivio, e vuole il server spento', a
   const { out } = await expect(0, /Il database di prima è in/, ['ripristina', copy], { NASS_DATA_DIR: dir, NASS_SERVER_ID: 'quello-di-prima' });
   assert.match(out, new RegExp(`NASS_SERVER_ID=${nass.ctx.settings.get('server_id')}`));
   assert.equal((await wake(t, dir)).ctx.tls!.fingerprint, nass.ctx.tls!.fingerprint, 'il certificato è quello della copia, non quello appena creato');
+
+  // Chi si è già configurato, per scegliere i dischi dal browser, non ha ancora nulla da perdere; chi ha scritto anche solo un appuntamento sì.
+  const [blank, used] = [join(home, 'configurato'), join(home, 'usato')];
+  for (const folder of [blank, used]) {
+    await expect(0, /creato l'archivio/, ['crea'], { NASS_DATA_DIR: folder });
+    const young = await wake(t, folder);
+    const boss = young.user('capo', { role: 'admin' });
+    if (folder === used) await boss.ok(201, 'POST', '/playlists', { name: 'Estate' });
+    await young.app.close();
+  }
+  assert.equal((await restoreArchive(copy, blank)).files, 5);
+  await refuses(restoreArchive(copy, used), /c'è già un archivio, con 1 utente e 0 file/);
 
   const newer = join(home, 'futura');
   cpSync(copy, newer, { recursive: true });

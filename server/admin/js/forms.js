@@ -1,7 +1,8 @@
-import { PALETTE, ICONS, emoji } from './classes.js';
 import { ApiError } from './api.js';
+import { ICONS, PALETTE } from './classes.js';
 import { messageOf, once, problemLine, tell } from './dialogs.js';
 import { h, nodes } from './dom.js';
+import { glyph } from './icons.js';
 
 // Campi e moduli. Ogni campo ha un'etichetta vera, una spiegazione e un posto per il suo errore.
 
@@ -78,10 +79,11 @@ export function newPassword({ name, label, hint }) {
 
 /**
  * Una scelta tra poche, tutte visibili e spiegate.
- * @param {{ name: string, legend: string, hint?: Child, options: { value: string, label: string, about?: Child }[], value: string, onpick?: (value: string) => void }} options
+ * @param {{ name: string, legend: string, hint?: Child, options: { value: string, label: string, about?: Child }[], value?: string, required?: string, onpick?: (value: string) => void }} options
+ *   `required` è il messaggio se si parte senza una scelta e non se ne fa una
  * @returns {Field}
  */
-export function choice({ name, legend, hint, options, value, onpick }) {
+export function choice({ name, legend, hint, options, value = '', required = '', onpick }) {
   const problem = h('p', { class: 'problem', hidden: true });
   let current = value;
   const inputs = options.map((option) => h('input', {
@@ -105,7 +107,10 @@ export function choice({ name, legend, hint, options, value, onpick }) {
       for (const input of inputs) input.checked = input.value === next;
     },
     problem: (text) => tell(problem, text),
-    valid: () => true,
+    valid() {
+      tell(problem, current ? '' : required);
+      return !!current || !required;
+    },
     focus: () => (inputs.find((input) => input.checked) ?? inputs[0]).focus(),
   };
 }
@@ -141,7 +146,7 @@ export function colorField(/** @type {{ value: string, onpick: (color: string) =
 
 export function iconField(/** @type {{ value: string, onpick: (icon: string) => void }} */ { value, onpick }) {
   return h('fieldset', { class: 'field' }, h('legend', {}, 'Icona'), h('div', { class: 'icons' }, Object.entries(ICONS).map(([key, [, name]]) =>
-    h('label', { class: 'icon', title: name }, h('input', { type: 'radio', name: 'icon', id: `c-icon-${key}`, 'aria-label': name, value: key, checked: key === value, onchange: () => onpick(key) }), h('span', { 'aria-hidden': true }, emoji(key))))));
+    h('label', { class: 'icon', title: name }, h('input', { type: 'radio', name: 'icon', id: `c-icon-${key}`, 'aria-label': name, value: key, checked: key === value, onchange: () => onpick(key) }), glyph(key)))));
 }
 
 /** Controlla tutti i campi; il fuoco va sul primo sbagliato. */
@@ -175,12 +180,12 @@ export function explain(error, fields, problem) {
 /**
  * Un modulo: controlla prima di mandare, mette gli errori accanto ai campi, non parte due volte.
  * Dopo troppi tentativi il pulsante conta i secondi che mancano.
- * @param {{ fields: Field[], submit: string, send: () => Promise<unknown>, actions?: Child[], class?: string }} options
+ * @param {{ fields: Field[], submit: string, send: () => Promise<unknown>, actions?: Child[], class?: string, danger?: boolean }} options `danger`: non si può annullare
  * @param {...Child} children
  */
-export function form({ fields, submit, send, actions = [], class: kind }, ...children) {
+export function form({ fields, submit, send, actions = [], class: kind, danger = false }, ...children) {
   const problem = problemLine();
-  const button = h('button', { class: 'primary' }, submit);
+  const button = h('button', { class: danger ? 'danger' : 'primary' }, submit);
   return h('form', {
     novalidate: true, class: kind,
     onsubmit: (/** @type {Event} */ event) => {
@@ -234,6 +239,8 @@ export function saveBar({ page, fields = () => [], changes, save, reload, undo }
     count = next;
     if (!count) tell(problem, '');
     text.textContent = count === 0 ? '' : count === 1 ? '1 modifica non salvata' : `${count} modifiche non salvate`;
+    // La barra sparisce con il fuoco dentro: chi usa la tastiera riparte dal titolo.
+    if (!count && element.contains(document.activeElement)) document.querySelector('h1')?.focus({ preventScroll: true });
     element.hidden = count === 0;
   }
   async function send() {
@@ -248,7 +255,8 @@ export function saveBar({ page, fields = () => [], changes, save, reload, undo }
     }
     // Il server ripulisce i testi, per esempio due spazi di seguito: ciò che torna diverso da come si è scritto non è rimasto da salvare.
     show(touches === before ? 0 : changes());
-    await reload();
+    // Senza aspettare: chi continua a scrivere deve poter salvare di nuovo, anche con una rete lenta.
+    void reload();
   }
 
   page.guard(() => count);

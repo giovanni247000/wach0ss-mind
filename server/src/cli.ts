@@ -10,11 +10,14 @@ import { VERSION } from './admin/server.ts';
 import { Settings } from './admin/settings.ts';
 import { createInvite } from './auth/invites.ts';
 import { needsSetup, newSetupCode } from './auth/setup.ts';
-import { amount, asOwner, copyArchive, DAMAGED, isBare, isCopy, markDamaged, peek, Refusal, restoreArchive, setting, type Progress } from './backup.ts';
+import { amount, asOwner, DAMAGED, isBare, isCopy, peek, Refusal, restoreArchive, setting, type Progress } from './backup.ts';
 import { readConfig, type Config } from './config.ts';
+import { CopyReport } from './copy-state.ts';
+import { copyArchive, markDamaged, type Copied, type CopyOptions } from './copy.ts';
 import type { Ctx } from './core/context.ts';
 import { Db } from './core/db.ts';
 import { databaseTrouble } from './core/errors.ts';
+import { isId } from './core/ids.ts';
 import { createLog } from './core/log.ts';
 import { SCHEMA_VERSION } from './core/schema.ts';
 import { disks, fleeting, unfit, unplugged } from './disks.ts';
@@ -103,14 +106,19 @@ function becomeOwner(dataDir: string): void {
   process.setuid!(owner.uid);
 }
 
-/** Si può lavorare sull'archivio, ed è quello giusto? Altrimenti si spiega che cosa fare. */
-function checkArchive({ dataDir, serverId }: Config): void {
+/** Si può lavorare sull'archivio, ed è quello giusto? Altrimenti si spiega che cosa fare. `isReading`: a questo comando basta leggerlo. */
+function checkArchive({ dataDir, serverId }: Config, isReading = false): void {
   try {
     accessSync(dataDir, constants.R_OK | constants.W_OK | constants.X_OK);
     accessSync(join(dataDir, 'nass.db'), constants.R_OK | constants.W_OK);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new Exit(NO_ARCHIVE, `Non trovo l'archivio in ${dataDir}: il disco è collegato? Se è la prima volta: nass crea`);
-    throw new Exit(NO_PERMISSION, `Per questo comando bisogna poter scrivere in ${dataDir}, e il tuo utente non può. Ripetilo con sudo.`);
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === 'ENOENT') throw new Exit(NO_ARCHIVE, `Non trovo l'archivio in ${dataDir}: il disco è collegato? Se è la prima volta: nass crea`);
+    if (code !== 'EROFS') throw new Exit(NO_PERMISSION, `Per questo comando bisogna poter scrivere in ${dataDir}, e il tuo utente non può. Ripetilo con sudo.`);
+    // Linux smette di scrivere su un disco che si sta rovinando: è il momento di portare via ciò che contiene.
+    const text = `Il disco di ${dataDir} si può solo leggere: spesso vuol dire che si sta rompendo.`;
+    if (!isReading) throw new Refusal(`${text} Prima di tutto fai una copia:  nass copia /percorso/del/disco`);
+    warn(`Attenzione: ${text}`);
   }
   if (serverId && idOf(dataDir) !== serverId) throw new Exit(NO_ARCHIVE, `L'archivio in ${dataDir} non è quello indicato da NASS_SERVER_ID: è collegato il disco giusto?`);
 }
@@ -194,7 +202,10 @@ function lacking(): string[] {
 async function status({ config, options }: Call): Promise<number> {
   checkArchive({ ...config, serverId: options['id'] ? null : config.serverId });
   if (options['id']) {
-    say(idOf(config.dataDir));
+    const id = idOf(config.dataDir);
+    // Chi lo chiede poi lo scrive nella configurazione, come root: e il database può averlo fatto chiunque.
+    if (!isId(id)) throw new Refusal(`Nell'archivio in ${config.dataDir} l'id del server non è uno dei nostri.`);
+    say(id);
     return 0;
   }
   const ctx = openArchive(config);
@@ -210,6 +221,7 @@ async function status({ config, options }: Call): Promise<number> {
   const { users } = ctx.db.get<{ users: number }>('SELECT count(*) AS users FROM users')!;
   const { bavail, blocks, bsize } = await statfs(config.dataDir);
   const copied = ctx.settings.get('last_backup_at');
+  const nightly = process.env['NASS_COPIA'];
   const missing = lacking();
   table([
     ['Nome', ctx.settings.get('server_name')],
@@ -220,7 +232,8 @@ async function status({ config, options }: Call): Promise<number> {
     ['Id dell\'archivio', ctx.settings.get('server_id')],
     ['Contenuto', `${number.format(files)} file, ${amount(bytes)}; utenti: ${users}`],
     ['Spazio libero', `${amount(bavail * bsize)} su ${amount(blocks * bsize)}`],
-    ['Copia su un altro disco', copied ? day.format(copied) : 'mai. Per farla: nass copia /percorso/del/disco'],
+    ['Copia su un altro disco', copied ? day.format(copied) : `mai. Per farla: nass copia ${nightly || '/percorso/del/disco'}`],
+    ...(nightly ? [['Copia di ogni notte', nightly] as [string, string]] : []),
     ...(missing.length ? [['Programmi mancanti', missing.join(', ')] as [string, string]] : []),
   ]);
   if (needsSetup(ctx)) say('\nNon c\'è ancora un amministratore. Per cominciare: nass codice');
@@ -285,30 +298,81 @@ const yieldToOthers = (): void => setPriority(10);
 async function copy({ config, args: [to = ''], options }: Call): Promise<number> {
   const { dataDir } = config;
   const folder = resolve(to);
-  checkArchive(config);
+  checkArchive(config, true);
   yieldToOthers();
-  const isAway = !disks.same(dataDir, folder);
-  const passing = fleeting(folder);
+  const { isMissing, isAway, passing } = about(dataDir, folder);
   if (passing) warn(`Attenzione: ${passing}`);
-  else if (!isAway) warn(`Attenzione: ${folder} sta sullo stesso disco dei dati. Se si rompe quel disco perdi anche la copia: appena puoi fanne una altrove.`);
+  else if (!isAway && !isMissing) warn(`Attenzione: ${folder} sta sullo stesso disco dei dati. Se si rompe quel disco perdi anche la copia: appena puoi fanne una altrove.`);
 
-  const done = await copyArchive(dataDir, folder, { force: options['conferma'] === true, progress: meter() });
+  // La copia che la pagina racconta è quella che resta anche quando questo disco si rompe.
+  const isReal = isAway && !passing;
+  const report = isReal || isMissing ? new CopyReport(dataDir) : null;
+  const done = await reported(report, (more) => copyArchive(dataDir, folder, { force: options['conferma'] === true, ...more }));
   const lost = [...done.missing, ...done.damaged];
-  // È ciò che il pannello mostra come "ultima copia": conta solo se è completa, e se resta anche quando questo disco si rompe.
-  if (!lost.length && isAway && !passing) {
-    asOwner(dataDir, () => {
-      const db = new Db(join(dataDir, 'nass.db'));
-      new Settings(db).set('last_backup_at', Date.now());
-      db.close();
-    });
-  }
+  const names = lost.length ? namesOf(dataDir, lost) : [];
+  if (!lost.length && isReal) noteCopy(dataDir);
+  report?.end(lost.length ? { code: 'unreadable_files', count: lost.length, names: names.slice(0, 20) } : null, done);
   say(`La copia in ${folder} è aggiornata: ${number.format(done.files)} file, ${amount(done.bytes)}.`);
   say(`Aggiunti ${number.format(done.added)} (${amount(done.addedBytes)}), tolti ${number.format(done.removed)} che in Mind non ci sono più.`);
   if (!lost.length) return 0;
   say(`\nMa di ${number.format(lost.length)} file il contenuto manca o è rovinato, qui e quindi anche nella copia:`);
-  list(namesOf(dataDir, lost));
+  list(names);
   say('Se qualcuno ha ancora gli originali, li ricarichi. Per saperne di più: nass controlla --sha256');
   return 1;
+}
+
+/** Che cosa si sa della cartella della copia prima di cominciare. Se non risponde nemmeno a questo, che cosa non va lo scopre e lo dice la copia, provandoci. */
+function about(dataDir: string, folder: string): { isMissing: boolean; isAway: boolean; passing: string | null } {
+  try {
+    return { isMissing: unplugged(folder) !== null, isAway: !disks.same(dataDir, folder), passing: fleeting(folder) };
+  } catch {
+    return { isMissing: true, isAway: true, passing: null };
+  }
+}
+
+/** Fa la copia, e intanto la racconta sul terminale e alla pagina «Dischi», anche se finisce male o la si interrompe. */
+async function reported(report: CopyReport | null, work: (options: CopyOptions) => Promise<Copied>): Promise<Copied> {
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+    process.once(signal, () => {
+      report?.end({ code: 'failed' });
+      // La seconda volta non c'è più nessuno ad ascoltarlo: finisce come sarebbe finita senza di noi.
+      process.kill(process.pid, signal);
+    });
+  }
+  const show = meter();
+  try {
+    return await work({
+      onStart: () => report?.begin(),
+      onStep(step) {
+        report?.step(step);
+        if (step === 'check') say('Ho copiato tutto. È la prima copia in questa cartella: ora la rileggo da cima a fondo, per essere certo che il disco la conservi.');
+        else warn('Qualche file è arrivato rovinato. Lo copio di nuovo.');
+      },
+      progress(...numbers) {
+        show(...numbers);
+        report?.advance(...numbers);
+      },
+    });
+  } catch (error) {
+    report?.end((error instanceof Refusal && error.reason) || { code: 'failed' });
+    throw error;
+  }
+}
+
+/** Quando è stata fatta l'ultima copia: lo mostra il pannello, e conta solo se è completa. */
+function noteCopy(dataDir: string): void {
+  try {
+    asOwner(dataDir, () => {
+      const db = new Db(join(dataDir, 'nass.db'), 30_000);
+      try {
+        new Settings(db).set('last_backup_at', Date.now());
+      } finally {
+        db.close();
+      }
+    });
+  } catch (error) {
+    warn(`La copia è a posto, ma in Mind non posso segnarlo. ${databaseTrouble(error) ?? String(error)}`);
+  }
 }
 
 /** I nomi dei file di certi contenuti, come si possono dire a chi amministra. */
@@ -336,7 +400,7 @@ async function exportTo({ config, args: [to = ''], options }: Call): Promise<num
   const by = { classe: 'class', class: 'class', utente: 'user', user: 'user' }[String(options['per'] ?? 'classe')] as 'class' | 'user' | undefined;
   if (!by) throw new Exit(WRONG_USE, 'Dopo --per ci va  classe  oppure  utente.');
   const folder = resolve(to);
-  checkArchive(config);
+  checkArchive(config, true);
   yieldToOthers();
   const done = await exportFiles(config.dataDir, folder, by, (options['utente'] as string | undefined) ?? null, meter());
   say(`In ${folder} ci sono ${number.format(done.files)} file, ${amount(done.bytes)}.`);
@@ -351,7 +415,7 @@ async function exportTo({ config, args: [to = ''], options }: Call): Promise<num
 
 async function check({ config, args: [folder], options }: Call): Promise<number> {
   const dataDir = folder ? resolve(folder) : config.dataDir;
-  checkArchive(folder ? { ...config, dataDir, serverId: null } : config);
+  checkArchive(folder ? { ...config, dataDir, serverId: null } : config, true);
   const isBackup = isCopy(dataDir);
   yieldToOthers();
   const found = await inspect(dataDir, options['sha256'] === true, meter());
@@ -400,8 +464,9 @@ const COMMANDS: Command[] = [
       + 'Si ferma se dalla copia sparirebbe più di metà dei file: con --conferma va avanti lo stesso.',
   },
   {
-    name: 'ripristina', alias: 'restore', usage: '<cartella o file>', help: 'Rimette una copia, a server spento', args: [1, 1], isWide: true, run: restore,
-    more: 'Con la cartella di una copia ricrea tutto l\'archivio, e gli iPhone già collegati continuano a funzionare.\n'
+    name: 'ripristina', alias: 'restore', usage: '<cartella o file>', help: 'Rimette una copia di sicurezza', args: [1, 1], isWide: true, run: restore,
+    more: 'Il server si spegne e si riaccende da solo; con Docker va spento prima.\n'
+      + 'Con la cartella di una copia ricrea tutto l\'archivio, e gli iPhone già collegati continuano a funzionare.\n'
       + 'Con una delle copie notturne (backups/nass-AAAAMMGG.db nella cartella dei dati) rimette solo il database, se si è rovinato.',
   },
   {
@@ -430,7 +495,7 @@ function help(word?: string): void {
   const command = find(word);
   if (!command) throw new Exit(WRONG_USE, `Non conosco il comando «${word}». L'elenco è in  nass aiuto`);
   say(`nass ${command.name} ${command.usage}`.trimEnd());
-  say(`\n${command.help}.${command.more ? `\n${command.more}` : ''}`);
+  say(`\n${command.help}${command.help.endsWith('?') ? '' : '.'}${command.more ? `\n${command.more}` : ''}`);
 }
 
 function parse(command: Command, rest: string[]): { args: string[]; options: Call['options'] } {

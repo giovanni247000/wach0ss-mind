@@ -1,0 +1,15 @@
+# La porta dell'aiutante che collega e prepara i dischi, scritta da install.sh: ci può bussare solo il server di Mind.
+# Chi non vuole gestire i dischi dalla pagina web la chiude, e non si riapre più:  sudo systemctl disable --now nass-dischi.socket
+
+[Unit]
+Description=Mind: i dischi, dalla pagina web
+
+[Socket]
+ListenStream=/run/nass-dischi.sock
+SocketUser=root
+SocketGroup=nass
+SocketMode=0660
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

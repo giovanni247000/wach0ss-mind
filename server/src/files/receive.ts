@@ -4,7 +4,7 @@ import { open, type FileHandle } from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
 import { ApiError, diskFull, isDiskFull } from '../core/errors.ts';
 
-// I byte di un caricamento, dalla rete al file `.part`. Chi può caricare si decide in uploads.ts, che cosa ne nasce in arrivals.ts.
+// I byte di un caricamento, dalla rete o da un disco al file `.part`. Chi può caricare si decide in uploads.ts, che cosa ne nasce in arrivals.ts.
 
 /** I pezzi TLS sono da 16 KiB: scriverli a blocchi da 1 MiB dimezza il lavoro del processore. */
 const BLOCK = 1024 * 1024;
@@ -97,24 +97,35 @@ export interface Incoming {
   path: string;
   /** Quanti byte ci sono già. */
   start: number;
-  /** Da quale byte del file comincia il corpo della richiesta: al massimo `start`. */
+  /** Da quale byte del file cominciano quelli che arrivano: al massimo `start`. */
   offset: number;
 }
 
+/** I byte della richiesta di un telefono: come `storeBytes`, ma chi tace troppo a lungo si scollega. */
+export async function receive(req: IncomingMessage, incoming: Incoming, mayContinue: (missing: number) => Promise<void>): Promise<number> {
+  if (incoming.offset + Number(req.headers['content-length'] ?? 0) > incoming.size) throw tooLarge();
+  // Letto tutto il corpo, `req` risulta già chiusa: il tempo massimo di silenzio si rimette a posto dalla connessione.
+  const { socket } = req;
+  socket.setTimeout(TIMES.silence);
+  try {
+    // Senza `destroyOnReturn: false` un errore a metà chiuderebbe la connessione prima che il telefono legga la risposta.
+    return await storeBytes(req.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>, incoming, mayContinue);
+  } finally {
+    socket.setTimeout(IDLE);
+  }
+}
+
 /**
- * Aggiunge al `.part` i byte della richiesta e restituisce quanti ce ne sono adesso. Va chiamata dentro `exclusive`.
+ * Aggiunge al `.part` i byte che arrivano e restituisce quanti ce ne sono adesso. Va chiamata dentro `exclusive`.
  * Se la rete cade o il disco si riempie, ciò che è arrivato resta valido e si riparte da lì. `mayContinue` riceve quanti byte mancano e lancia
  * un errore se non si può andare avanti: si chiama all'inizio e ogni 64 MB.
  */
-export async function receive(req: IncomingMessage, { id, size, path, start, offset }: Incoming, mayContinue: (missing: number) => Promise<void>): Promise<number> {
-  if (offset + Number(req.headers['content-length'] ?? 0) > size) throw tooLarge();
+export async function storeBytes(chunks: AsyncIterable<Buffer>, { id, size, path, start, offset }: Incoming, mayContinue: (missing: number) => Promise<void>): Promise<number> {
   await mayContinue(size - start);
 
   let now = progress.get(id);
   if (now?.position !== start) progress.set(id, (now = { hash: start === 0 ? createHash('sha256') : null, position: start, unsynced: now?.unsynced ?? 0 }));
   const { hash } = now;
-  // Letto tutto il corpo, `req` risulta già chiusa: il tempo massimo di silenzio si rimette a posto dalla connessione.
-  const { socket } = req;
   const file = await open(path, start === 0 ? 'w' : 'r+', 0o600);
   let position = start;
   let blocks: Buffer[] = [];
@@ -133,12 +144,10 @@ export async function receive(req: IncomingMessage, { id, size, path, start, off
     await mayContinue(size - position);
   };
 
-  socket.setTimeout(TIMES.silence);
   try {
     // iOS in background sa inviare solo il file intero: i byte che ci sono già si leggono e si scartano.
     let known = start - offset;
-    // Senza `destroyOnReturn: false` un errore a metà chiuderebbe la connessione prima che il telefono legga la risposta.
-    for await (let chunk of req.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
+    for await (let chunk of chunks) {
       if (known > 0) {
         const skipped = Math.min(known, chunk.length);
         known -= skipped;
@@ -165,7 +174,6 @@ export async function receive(req: IncomingMessage, { id, size, path, start, off
     throw isDiskFull(error) ? diskFull() : error;
   } finally {
     await file.close();
-    socket.setTimeout(IDLE);
   }
 }
 

@@ -1,7 +1,10 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { open, rm } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
+import { codeOf, DAMAGE, isDiskFull } from './core/errors.ts';
+import { newId } from './core/ids.ts';
 
-// Su quale disco sta una cartella, e se va bene per ciò che ci si vuole mettere. Lo usa il comando `nass`.
+// Su quale disco sta una cartella, e se va bene per ciò che ci si vuole mettere: lo usa il comando `nass`. E se quel disco c'è ancora: lo guarda il server.
 
 export interface Mount {
   /** Dove è collegato: "/mnt/copia". */
@@ -12,6 +15,8 @@ export interface Mount {
   source: string;
   /** "8:1". Per btrfs e per i dischi di rete comincia con 0 e non dice nulla. */
   device: string;
+  /** Si può solo leggere: l'ha voluto chi l'ha collegato, oppure il disco ha dato un errore e il sistema ha smesso di scriverci. */
+  isReadOnly: boolean;
 }
 
 /** Legge `/proc/self/mountinfo`. */
@@ -20,8 +25,9 @@ export function parseMounts(text: string): Mount[] {
   return text.split('\n').filter(Boolean).map((line) => {
     const [place = '', kind = ''] = line.split(' - ');
     const [, , device = '', , point] = place.split(' ');
-    const [type = '', source] = kind.split(' ');
-    return { point: plain(point), type, source: plain(source), device };
+    // Le ultime parole valgono per tutto il disco. Quelle prima, per questo punto solo: a un servizio systemd può lasciar scrivere in poche cartelle.
+    const [type = '', source, how = ''] = kind.split(' ');
+    return { point: plain(point), type, source: plain(source), device, isReadOnly: how.split(',').some((word) => ['ro', 'emergency_ro', 'shutdown'].includes(word)) };
   });
 }
 
@@ -53,19 +59,93 @@ export function covering(place: string, all: Mount[]): Mount | null {
 export const mountOf = (path: string): Mount | null => covering(nearest(path), mounts());
 
 /** Il disco vero e proprio: due partizioni, o due volumi cifrati, dello stesso disco si rompono insieme. */
-export function diskBehind({ source, device, type }: Mount, sys = '/sys'): string {
-  if (type === 'zfs') return source.split('/')[0]!;
-  const node = existsSync(source) ? realpathSync(source) : source;
-  const known = [...(node.startsWith('/dev/') ? [join(sys, 'class/block', basename(node))] : []), join(sys, 'dev/block', device)].find((path) => existsSync(path));
-  return known ? whole(realpathSync(known)) : source;
+export function diskBehind(mount: Mount, sys = '/sys'): string {
+  if (mount.type === 'zfs') return mount.source.split('/')[0]!;
+  const node = nodeOf(mount, sys);
+  return node ? whole(node) : mount.source;
 }
 
-function whole(path: string): string {
-  if (existsSync(join(path, 'partition'))) return whole(dirname(path));
-  // LUKS, LVM e RAID stanno sopra ad altri dischi.
-  const [below] = existsSync(join(path, 'slaves')) ? readdirSync(join(path, 'slaves')) : [];
-  return below ? whole(realpathSync(join(path, 'slaves', below))) : path;
+/** Dove il sistema descrive ciò che è collegato: "/sys/devices/…/sda/sda1". Null se non è su un disco di questo computer. */
+function nodeOf({ source, device }: Mount, sys: string): string | null {
+  const node = existsSync(source) ? realpathSync(source) : source;
+  const known = [...(node.startsWith('/dev/') ? [join(sys, 'class/block', basename(node))] : []), join(sys, 'dev/block', device)].find((path) => existsSync(path));
+  return known ? realpathSync(known) : null;
 }
+
+/** LUKS, LVM e RAID stanno sopra ad altri dischi. */
+const below = (node: string): string[] => (existsSync(join(node, 'slaves')) ? readdirSync(join(node, 'slaves')).map((name) => realpathSync(join(node, 'slaves', name))) : []);
+
+function whole(node: string): string {
+  if (existsSync(join(node, 'partition'))) return whole(dirname(node));
+  const [first] = below(node);
+  return first ? whole(first) : node;
+}
+
+/**
+ * Avvisa quando si stacca il disco che contiene un file. Chi lo stava usando da solo non ne esce: riceve errori anche dopo che il disco è tornato, perché ciò che
+ * aveva aperto resta di un disco che non c'è più. Dove il sistema non lo sa dire (macOS, dischi di rete) non avvisa mai. Dà come smettere.
+ */
+export function watchDisk(path: string, onGone: () => void, { every = 3000, sys = '/sys', mount = mountOf(path) } = {}): () => void {
+  let node = mount && nodeOf(mount, sys);
+  // Un volume cifrato resta anche senza il suo disco: si guarda il disco. Un RAID invece va avanti con uno in meno.
+  for (let one = node ? below(node) : []; one.length === 1; one = below(node)) node = one[0]!;
+  if (!node) return () => {};
+  const timer = setInterval(() => {
+    if (existsSync(node)) return;
+    clearInterval(timer);
+    onGone();
+  }, every);
+  timer.unref();
+  return () => clearInterval(timer);
+}
+
+/**
+ * Il disco di una cartella è stato strappato via? Per un po' risulta ancora collegato, e a chi la guarda dà solo errori: qui non la si tocca. Dove non si può sapere
+ * (macOS, dischi di rete) è no.
+ */
+export function isGone(path: string, { sys = '/sys', mount = covering(resolve(path), mounts()) } = {}): boolean {
+  if (!mount) return false;
+  return (mount.source.startsWith('/dev/') && !nodeOf(mount, sys)) || (isDock(resolve(path)) && !isDock(mount.point));
+}
+
+/**
+ * Quanti errori ha dato un disco, e quando l'ultimo. Li annota ext4 sul disco stesso, e ce li lascia finché un controllo non lo trova a posto: di solito alla prossima
+ * accensione. Per gli altri formati, e dove non si può sapere, non ne risulta nessuno.
+ */
+export function errorsOf(path: string, { sys = '/sys', mount = mountOf(path) } = {}): { count: number; at: number } {
+  const node = mount && nodeOf(mount, sys);
+  const read = (name: string): number => {
+    const file = node && join(sys, 'fs/ext4', basename(node), name);
+    return file && existsSync(file) ? Number(readFileSync(file, 'utf8')) : 0;
+  };
+  return { count: read('errors_count'), at: read('last_error_time') * 1000 };
+}
+
+/**
+ * Si può ancora scrivere in un archivio? Se no, l'errore. Di un disco che non risponde più il computer ricorda molte cose, e le racconta come se ci fosse ancora: per
+ * sapere se è vivo bisogna scriverci.
+ */
+export async function troubleIn(archive: string): Promise<unknown> {
+  // Ha il nome di un caricamento: se la corrente manca proprio adesso, un giorno lo butta il server.
+  const trial = join(archive, 'uploads', `${newId()}.part`);
+  try {
+    const file = await open(trial, 'wx', 0o600);
+    try {
+      await file.write(trial);
+      await file.sync();
+    } finally {
+      await file.close();
+    }
+    await rm(trial);
+    return null;
+  } catch (error) {
+    // Pieno non vuol dire guasto.
+    return isDiskFull(error) ? null : error;
+  }
+}
+
+/** Che cosa non lascia più fare un disco: scrivere, o nemmeno leggere. */
+export type Stuck = 'write' | 'all';
 
 export const disks = {
   /** In un oggetto perché le prove, su un computer solo, possano fingere un secondo disco. */
@@ -75,6 +155,18 @@ export const disks = {
       return mount ? diskBehind(mount) : String(statSync(nearest(path)).dev);
     });
     return one === two;
+  },
+  /** Il disco che contiene una cartella non lascia più scrivere. */
+  isReadOnly: (path: string): boolean => mountOf(path)?.isReadOnly ?? false,
+  errors: (path: string): { count: number; at: number } => errorsOf(path),
+  /**
+   * Dopo un errore grave Linux non lascia più usare un disco finché non lo si ricollega, e l'elenco dei dischi non sempre lo dice. Uno collegato apposta in sola lettura è
+   * un'altra cosa.
+   */
+  async stuck(archive: string): Promise<Stuck | null> {
+    const code = codeOf(await troubleIn(archive));
+    if (DAMAGE.includes(code)) return 'all';
+    return code === 'EROFS' && (!this.isReadOnly(archive) || this.errors(archive).count > 0) ? 'write' : null;
   },
 };
 

@@ -35,22 +35,26 @@ export const nodes = (/** @type {Child[]} */ children) =>
   /** @type {any[]} */ (children).flat(Infinity).filter((child) => child !== null && child !== undefined && child !== false).map((child) => (typeof child === 'number' ? String(child) : child));
 
 /**
- * Sostituisce il contenuto senza far perdere il segno a chi usa la tastiera: il fuoco torna sull'elemento con lo stesso id o lo stesso testo,
+ * Sostituisce il contenuto senza far perdere il segno a chi usa la tastiera: il fuoco torna sull'elemento con lo stesso id o con le stesse parole,
  * e se non c'è più sul titolo della pagina. Le tabelle restano dove erano.
  * @param {Element} container
  * @param {...Child} children
  */
 export function swap(container, ...children) {
-  const active = document.activeElement;
+  const active = /** @type {HTMLInputElement | null} */ (document.activeElement);
   const focused = active !== null && container.contains(active);
+  const { selectionStart: from, selectionEnd: to } = active ?? {};
   const scrolled = container.querySelector('.scroller');
   const at = scrolled && [scrolled.scrollLeft, scrolled.scrollTop];
   container.replaceChildren(...nodes(children));
   const scroller = container.querySelector('.scroller');
   if (at && scroller) [scroller.scrollLeft, scroller.scrollTop] = at;
   if (!focused) return;
-  const again = (active.id && document.getElementById(active.id)) || [...container.querySelectorAll(active.tagName)].find((other) => other.textContent === active.textContent);
+  const isSame = (/** @type {Element} */ other) => other.textContent === active.textContent && other.getAttribute('aria-label') === active.getAttribute('aria-label');
+  const again = (active.id && document.getElementById(active.id)) || [...container.querySelectorAll(active.tagName)].find(isSame);
   /** @type {HTMLElement | null} */ (again || document.querySelector('h1'))?.focus({ preventScroll: true });
+  // Chi salva mentre scrive (⌘S) continua da dov'era.
+  if (typeof from === 'number' && /** @type {HTMLInputElement | undefined} */ (again)?.type === active.type) Object.assign(again, { selectionStart: from, selectionEnd: to });
 }
 
 /** Esegue al massimo una volta ogni `wait()` millisecondi, comprendendo le richieste arrivate nel frattempo. */

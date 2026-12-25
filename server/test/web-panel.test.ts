@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import type { Element } from './web-dom.ts';
-import { control, dialog, fill, installBrowser, key, page, pause, press, read, set, until } from './web-dom.ts';
+import { check, control, dialog, fill, installBrowser, key, page, pause, press, read, set, until } from './web-dom.ts';
 import { CONTRIBUTE, FakeServer, FINGERPRINT, READ } from './web-fake.ts';
 
-// Il pannello usato come farebbe una persona, contro un server finto che rispetta il contratto e annota ogni richiesta.
+// L'amministrazione usata come farebbe una persona, contro un server finto che rispetta il contratto e annota ogni richiesta.
 
 const NOTHING = { view: false, add: false, edit: 'none', delete: 'none' };
 const EDIT = { view: true, add: true, edit: 'all', delete: 'own' };
@@ -26,28 +26,6 @@ async function go(hash: string): Promise<void> {
   check();
 }
 
-/** Ciò che deve valere in ogni pagina: identificativi unici, comandi con un nome, spiegazioni collegate, titoli in ordine. */
-function check(): void {
-  const all = document.body.all('*');
-  const ids = all.map((element) => element.id).filter(Boolean);
-  assert.deepEqual(ids.filter((id, i) => ids.indexOf(id) !== i), [], 'identificativi ripetuti');
-  for (const element of all) {
-    const about = `<${element.tagName}> ${element.id} ${element.textContent}`;
-    for (const name of ['for', 'aria-describedby', 'aria-labelledby']) for (const id of element.getAttribute(name)?.split(' ') ?? []) assert.ok(ids.includes(id), `${name}=${id} non porta a nulla: ${about}`);
-    if (['INPUT', 'SELECT', 'TEXTAREA'].includes(element.tagName)) {
-      assert.ok(element.getAttribute('aria-label') || element.closest('label')?.textContent || all.some((label) => label.tagName === 'LABEL' && label.getAttribute('for') === element.id), `campo senza etichetta: ${about}`);
-    }
-    if (['BUTTON', 'A'].includes(element.tagName)) {
-      assert.ok(element.textContent.trim() || element.getAttribute('aria-label'), `comando senza nome: ${about}`);
-      assert.equal(element.all('button, a, input, select').length, 0, `comando dentro un comando: ${about}`);
-    }
-    if (element.tagName === 'BUTTON' && !element.closest('form')) assert.equal(element.type, 'button', about);
-  }
-  const levels = all.filter((element) => /^H[1-3]$/.test(element.tagName) && element.visible).map((element) => Number(element.tagName[1]));
-  assert.equal(levels.filter((level) => level === 1).length, 1, 'un solo titolo di pagina');
-  assert.ok(levels.every((level, i) => i === 0 ? level === 1 : level - levels[i - 1]! <= 1), `titoli saltati: ${levels.join(' ')}`);
-}
-
 /** Un archivio di prova, e la sessione di `username`. */
 async function enter(username = 'anna') {
   server.dropStreams();
@@ -59,7 +37,7 @@ async function enter(username = 'anna') {
   const invoices = server.addClass('Fatture', { color: '#D9483B', default_grant: READ });
   const personal = server.addClass('Personale', { scope: 'personal', icon: 'lock' });
   const busy = server.addClass('Privato', { area: 'calendar', scope: 'busy', icon: 'person' });
-  page.location.value = '';
+  page.location.value = '#/panoramica';
   byId('messaggi').replaceChildren();
   session.end();
   session.onend('');
@@ -104,7 +82,7 @@ test('accesso: gli errori restano nel modulo, poi si entra; uscendo il gettone s
 test('ogni pagina si apre, ha un titolo e comandi con un nome', async () => {
   const { anna, marco, sofia, documents, busy } = await enter();
   for (const hash of ['#/utenti', '#/utenti/nuovo', `#/utenti/${marco.id}`, `#/utenti/${anna.id}`, `#/utenti/${sofia.id}`, '#/classi', '#/classi/nuova?area=files', '#/classi/nuova?area=calendar',
-    `#/classi/${documents.id}`, `#/classi/${busy.id}`, '#/permessi', '#/attivita', '#/impostazioni', '#/profilo', '#/']) {
+    `#/classi/${documents.id}`, `#/classi/${busy.id}`, '#/permessi', '#/attivita', '#/impostazioni', '#/profilo', '#/panoramica']) {
     await go(hash);
     assert.match(page.document.title, /^.+ · Casa$/, hash);
   }
@@ -113,7 +91,7 @@ test('ogni pagina si apre, ha un titolo e comandi con un nome', async () => {
   await go('#/classi/sparita');
   assert.match(text(), /Questa classe non c'è più/);
   page.location.hash = '#/non/esiste';
-  await until('si torna alla panoramica', () => page.location.hash === '#/' && text().includes('liberi su'));
+  await until('si torna ai file', () => page.location.hash === '#/file' && page.document.title === 'File · Casa');
 });
 
 test('permessi: si salvano solo le righe cambiate, tornare indietro non è una modifica', async () => {
@@ -256,6 +234,11 @@ test('utenti: chi crea sceglie i permessi, poi trova invito, messaggio e codice 
   set(byId('c-quota-gb'), 'tanti');
   press('Crea e prepara l\'invito');
   assert.match(text(), /Scrivi quanti GB/);
+  for (const wrong of ['25 GB', '-3', '1e3', '0.000', '', '1.50.000']) {
+    set(byId('c-quota-gb'), wrong);
+    press('Crea e prepara l\'invito');
+    assert.match(text(), /Scrivi quanti GB/, wrong);
+  }
   set(byId('c-quota-gb'), '2,5');
   press('Crea e prepara l\'invito');
   await shows('Invito per Marco Rè');
@@ -270,7 +253,17 @@ test('utenti: chi crea sceglie i permessi, poi trova invito, messaggio e codice 
   await until('copiato', () => page.copied.at(-1) === 'https://nass.example/i#c=ABCD-EFGH');
   await until('codice QR', () => document.querySelector('.qr')?.querySelector('img'));
   assert.ok(server.calls.length === 0 || server.calls.every((call) => call.method === 'GET'));
+  // Chi ha solo un computer: lo stesso invito, da aprire nel browser.
+  assert.match(text(), /Da un computer\nMarco Rè apre questo indirizzo nel browser e sceglie la password\. Funziona solo nella rete del server\./);
+  assert.match(text(), /l'impronta SHA-256 del certificato comincia con 22BD D931 2E63 7791/);
+  press('Copia');
+  await until('copiato', () => page.copied.at(-1) === 'https://192.168.1.20:8443/#/invito/ABCD-EFGH');
 
+  server.settings.remote_address = 'https://casa.esempio.it:8443';
+  server.calls = [];
+  server.signal(['me']);
+  await until('riletto', () => server.calls.some((call) => call.path === '/bootstrap'));
+  server.writes();
   await go('#/utenti/nuovo');
   fill('Nome e cognome', '李雷');
   assert.equal(control('Nome utente').value, '', 'da un nome senza lettere latine non si propone nulla');
@@ -286,6 +279,8 @@ test('utenti: chi crea sceglie i permessi, poi trova invito, messaggio e codice 
   assert.equal(body.username, 'li.lei');
   assert.equal(body.copy_grants_from, marco.id);
   assert.equal(body.grants, undefined);
+  assert.match(text(), /https:\/\/casa\.esempio\.it:8443\/#\/invito\/ABCD-EFGH/, 'da fuori, se si può');
+  assert.ok(!text().includes('Funziona solo nella rete del server'));
 });
 
 test('utenti: si manda solo ciò che è cambiato, e ciò che si sta scrivendo sopravvive agli aggiornamenti', async () => {
@@ -339,6 +334,102 @@ test('utenti: si manda solo ciò che è cambiato, e ciò che si sta scrivendo so
   assert.match(text(), /1 modifica non salvata/);
 });
 
+test('utenti: il punto delle migliaia si capisce, e resta quello dei decimali dove lo è', async () => {
+  const { marco } = await enter();
+  for (const [written, gigabytes] of [['2.000', 2000], ['1.500,5', 1500.5], ['0.500', 0.5], ['1.5', 1.5], ['1,5', 1.5], [' 2000 ', 2000], ['1.234.567', 1_234_567]] as const) {
+    await go('#/utenti');
+    await go(`#/utenti/${marco.id}`);
+    set(byId('c-quota_bytes'), 'Altro…');
+    set(byId('c-quota-gb'), written);
+    byId('messaggi').replaceChildren();
+    press('Salva');
+    await until('salvato', () => toast() === 'Salvato');
+    assert.deepEqual(server.writes().map(({ body }) => body), [{ quota_bytes: gigabytes * 1e9 }], written);
+    await until('la barra sparisce', () => !text().includes('non salvat'));
+    server.users.find((user) => user.id === marco.id)!['quota_bytes'] = null;
+  }
+});
+
+test('salvare con la tastiera: il fuoco non si perde, e chi sta scrivendo continua da dov\'era', async () => {
+  const { marco } = await enter();
+  await go(`#/utenti/${marco.id}`);
+  const saved = async () => {
+    await until('salvato', () => toast() === 'Salvato');
+    await until('la barra sparisce', () => !text().includes('non salvat'));
+    byId('messaggi').replaceChildren();
+  };
+  fill('Nome e cognome', 'Marco B.');
+  control('Salva').focus();
+  press('Salva');
+  await saved();
+  assert.equal(document.activeElement.tagName, 'H1', 'la barra con il pulsante non c\'è più');
+  // Con la scorciatoia si resta nel campo, e nel punto in cui si stava scrivendo.
+  fill('Nome e cognome', 'MarXco B.');
+  const field = control('Nome e cognome');
+  field.selectionStart = field.selectionEnd = 4;
+  key('s', { metaKey: true });
+  await saved();
+  await until('riletto', () => document.querySelector('h1')?.textContent === 'MarXco B.');
+  assert.deepEqual([document.activeElement.id, document.activeElement.selectionStart, document.activeElement.selectionEnd], ['c-display_name', 4, 4]);
+});
+
+test('con una rete lenta si salva di nuovo senza aspettare che la pagina si rilegga', async () => {
+  const { marco, documents } = await enter();
+  /** La prossima risposta arriva quando lo si dice. */
+  const holds = (match: string): (() => void) => {
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    server.traps.push({ match, work: () => held });
+    return () => answer();
+  };
+  const saves = async (label: string, value: string, done: string) => {
+    fill(label, value);
+    assert.ok(text().includes('1 modifica non salvata'), 'conta solo ciò che resta da salvare');
+    key('s', { metaKey: true });
+    await until(done, () => toast() === done);
+    byId('messaggi').replaceChildren();
+  };
+  await go(`#/utenti/${marco.id}`);
+  const user = holds('GET /admin/users');
+  // Intanto un'altra persona che amministra ha cambiato altro: la risposta lo dice, ma non è una modifica fatta qui da rimandare com'era.
+  marco['username'] = 'marco.bassi';
+  await saves('Nome e cognome', 'Marco B.', 'Salvato');
+  await saves('Nome e cognome', 'Marco C.', 'Salvato');
+  user();
+  await until('riletto', () => document.querySelector('h1')?.textContent === 'Marco C.');
+  assert.deepEqual(server.writes().map(({ body }) => body), [{ display_name: 'Marco B.' }, { display_name: 'Marco C.' }]);
+  await go('#/impostazioni');
+  const settings = holds('GET /admin/settings');
+  server.settings.remote_address = 'https://studio.esempio.it';
+  await saves('Nome', 'Ufficio', 'Impostazioni salvate');
+  await saves('Giorni nel cestino', '60', 'Impostazioni salvate');
+  settings();
+  assert.deepEqual(server.writes().map(({ body }) => body), [{ server_name: 'Ufficio' }, { trash_days: 60 }]);
+  await go(`#/classi/${documents.id}`);
+  const klass = holds('GET /admin/classes');
+  documents['name'] = 'Carte';
+  await saves('Descrizione', 'Uno', 'Salvato');
+  await saves('Descrizione', 'Due', 'Salvato');
+  klass();
+  assert.deepEqual(server.writes().map(({ body }) => body), [{ description: 'Uno' }, { description: 'Due' }]);
+
+  // Un permesso dato per sbaglio e tolto subito dopo è una modifica anche quello.
+  await go('#/permessi');
+  const cell = () => byId(`cella-${marco.id}-${documents.id}`);
+  const [before, label] = [cell().value, cell().querySelectorAll('option').find((one) => one.value === cell().value)!.textContent];
+  const users = holds('GET /admin/users');
+  for (const level of ['Controllo completo', label]) {
+    set(cell(), level);
+    assert.ok(text().includes('1 modifica non salvata'), level);
+    key('s', { metaKey: true });
+    await until('salvato', () => toast() === 'Permessi salvati');
+    byId('messaggi').replaceChildren();
+  }
+  users();
+  await pause(50);
+  assert.deepEqual([server.writes().length, cell().value], [2, before]);
+});
+
 test('utenti: disattivare, scollegare, nuovo invito, eliminare; prima si legge che cosa succede', async () => {
   const { anna, marco, sofia } = await enter();
   marco['used_bytes'] = 2.4e9;
@@ -355,8 +446,10 @@ test('utenti: disattivare, scollegare, nuovo invito, eliminare; prima si legge c
   await until('scollegato', () => !text().includes('Scollega 1'));
   press('Password dimenticata: nuovo invito…');
   await shows('Quella attuale vale finché l\'invito non viene accettato');
+  document.querySelector('main')!.scrollTop = 900;
   press('Prepara l\'invito');
   await shows('Invito per Marco Bassi');
+  await until('in cima, dove c\'è l\'invito', () => document.querySelector('main')!.scrollTop === 0 && document.activeElement.tagName === 'H1');
   assert.deepEqual(server.writes().map(({ method, path, body }) => [method, path, body]), [
     ['PATCH', `/admin/users/${marco.id}`, { active: false }], ['PATCH', `/admin/users/${marco.id}`, { active: true }],
     ['DELETE', `/admin/users/${marco.id}/sessions`, undefined], ['POST', `/admin/users/${marco.id}/invite`, {}],
@@ -377,19 +470,20 @@ test('utenti: disattivare, scollegare, nuovo invito, eliminare; prima si legge c
   assert.deepEqual(server.writes(), [{ method: 'DELETE', path: `/admin/users/${marco.id}`, body: { transfer_to: sofia.id } }]);
   await go(`#/utenti/${anna.id}`);
   for (const hidden of ['Disattiva…', 'Elimina utente…', 'Nuovo invito…']) assert.ok(!text().includes(hidden), `a sé stessi non si propone "${hidden}"`);
+  assert.equal(control('tuo profilo').getAttribute('href'), '#/profilo', 'il proprio account si elimina da lì');
 });
 
-test('utenti: rinunciare all\'amministrazione porta alla pagina di tutti', async () => {
+test('utenti: chi rinuncia ad amministrare perde il menu dell\'amministrazione e torna ai file', async () => {
   const { anna } = await enter();
   await go(`#/utenti/${anna.id}`);
-  fill('Usa il server');
-  assert.match(text(), /Appena salvi non potrai più entrare in questo pannello\./);
+  fill('Utente');
+  assert.match(text(), /Appena salvi non potrai più aprire l'amministrazione\./);
   press('Salva');
-  await shows('Ciao Anna Ferri');
+  await until('di nuovo ai file', () => page.location.hash === '#/file');
   check();
-  assert.match(text(), /22BD D931 2E63 7791/);
-  assert.match(text(), /https:\/\/192\.168\.1\.20:8443/);
   assert.ok(!text().includes('Permessi'));
+  page.location.hash = '#/permessi';
+  await until('una pagina che non si può più aprire', () => page.location.hash === '#/file');
 });
 
 test('classi: una classe nuova parte con "Tutti vedono e aggiungono"; le persone si possono scegliere una per una', async () => {
@@ -401,6 +495,10 @@ test('classi: una classe nuova parte con "Tutti vedono e aggiungono"; le persone
   assert.match(text(), /“\{cosa\}” non è un segnaposto/);
   press('Crea classe');
   assert.equal(server.writes().length, 0);
+  // I segnaposto si separano da soli, ma dove uno spazio c'è già non se ne aggiunge un altro.
+  fill('Modello del nome', '');
+  for (const token of ['{classe}', '{data}', '{nome}']) press(token);
+  assert.equal(control('Modello del nome').value, '{classe} {data} {nome}');
   fill('Modello del nome', '{anno} ');
   press('{nome}');
   assert.match(text(), new RegExp(`Esempio: ${new Date().getFullYear()} Bolletta luce\\.pdf`));
@@ -530,16 +628,18 @@ test('segnalazioni: la panoramica mostra l\'ultima per una settimana, e da lì s
   });
   server.activity = [report(0), { ...report(1), action: 'file.upload', detail: {} }, report(2, { action: 'report.event', target_name: null, detail: { reason: 'other', owner_id: 'andata-via' } }), report(9, { action: 'report.playlist', target_name: 'Mare', detail: { reason: 'other' } })];
   await go('#/utenti');
-  await go('#/');
+  await go('#/panoramica');
   const said = 'Marco Bassi ha segnalato Festa.jpg, di Marco Bassi: mostra dati o immagini di qualcuno senza permesso. “Si vede la targa”';
   assert.ok(text().includes(said), text().slice(0, 900));
   assert.ok(text().includes('L\'ultima segnalazione'));
   await go('#/attivita?tipo=report');
   assert.equal(control('Che cosa').value, 'report');
-  for (const line of [said, 'Marco Bassi ha segnalato un appuntamento privato di una persona eliminata: altro motivo', 'Altro › Amministrazione › Segnalazioni', 'Marco Bassi ha segnalato la playlist Mare: altro motivo']) assert.ok(text().includes(line), `manca: ${line}`);
+  for (const line of [said, 'Marco Bassi ha segnalato un appuntamento privato di una persona eliminata: altro motivo', 'Marco Bassi ha segnalato la playlist Mare: altro motivo']) assert.ok(text().includes(line), `manca: ${line}`);
+  // Si apre ciò che chi amministra può vedere: di un appuntamento privato no.
+  assert.deepEqual(document.body.all('.log li').map((line) => line.querySelector('a')?.getAttribute('href') ?? null), ['#/file?vedi=f', null, '#/musica/playlist/f']);
   assert.ok(!text().includes('ha caricato'));
   server.activity = [report(8)];
-  await go('#/');
+  await go('#/panoramica');
   assert.ok(!text().includes('ha segnalato'), 'dopo una settimana resta solo nel registro');
 });
 
@@ -557,6 +657,16 @@ test('attività: frasi, elementi privati senza nome, filtri e pagine più vecchi
     assert.ok(text().includes(said), `manca: ${said}\n${text().slice(0, 1500)}`);
   }
   assert.match(text(), /Oggi/);
+  // Andando indietro con la tastiera il pulsante non perde il fuoco, nemmeno se intanto arriva una novità.
+  const lines = () => document.querySelectorAll('.log li').length;
+  for (const count of [100, 129]) {
+    control('Mostra le precedenti').focus();
+    press('Mostra le precedenti');
+    await until(`${count} righe`, () => lines() === count);
+    if (count === 100) assert.equal(document.activeElement.textContent, 'Mostra le precedenti');
+  }
+  await go('#/panoramica');
+  await go('#/attivita');
   fill('Che cosa', 'Playlist');
   await until('trovata tra le più vecchie', () => text().includes('ha creato una playlist privata') && !text().includes('ha caricato'));
   assert.ok(!text().includes('Mostra le precedenti'), 'non c\'è altro da leggere');
@@ -624,73 +734,60 @@ test('impostazioni: si manda solo ciò che cambia; accorciare il cestino si conf
   assert.equal(control('Giorni nel cestino').value, '90');
 });
 
-test('panoramica: la copia di sicurezza, il cestino, l\'archivio diviso per classe e per persona', async () => {
+test('panoramica: la copia di sicurezza, il cestino, l\'archivio diviso per classe, per tipo e per persona', async () => {
   const { marco, documents } = await enter();
+  assert.match(text(), /Non c'è ancora nessun file\./);
+  assert.equal(control('File', document.querySelector('main')!).getAttribute('href'), '#/file', 'si comincia da lì');
   Object.assign(server.stats, {
-    files: { count: 3, bytes: 3e9 }, trash: { count: 1, bytes: 5e6 }, by_class: [{ class_id: documents.id, count: 3, bytes: 3e9 }, { class_id: 'sparita', count: 9, bytes: 9 }], by_user: [{ user_id: marco.id, count: 3, bytes: 3e9 }],
+    files: { count: 3, bytes: 3e9 }, trash: { count: 1, bytes: 5e6 }, by_kind: [{ kind: 'video', count: 2, bytes: 2.9e9 }, { kind: 'document', count: 1, bytes: 1e8 }, { kind: 'other', count: 0, bytes: 0 }],
+    by_class: [{ class_id: documents.id, count: 3, bytes: 3e9 }, { class_id: 'sparita', count: 9, bytes: 9 }], by_user: [{ user_id: marco.id, count: 3, bytes: 3e9 }],
   });
   await go('#/utenti');
-  await go('#/');
+  await go('#/panoramica');
   assert.match(text(), /Non c'è ancora una copia su un altro disco/);
   assert.match(text(), /nass copia/);
-  assert.match(text(), /📄 Documenti\s*3 file, 3 GB/);
+  assert.match(text(), /Documenti\s*3 file, 3 GB/);
+  assert.match(text(), /Per tipo\s*Video\s*2 file, 2,9 GB\s*Documenti\s*1 file, 100 MB\s*Per persona/);
   assert.match(text(), /22BD D931 2E63 7791/);
   press('Svuota…');
   await shows('1 file sparisce per sempre, per tutti gli utenti (5 MB). Non si può annullare.');
+  assert.equal(control('apri il cestino').getAttribute('href'), '#/file/cestino');
   press('Svuota il cestino');
   await until('vuoto', () => toast() === 'Cestino svuotato');
   assert.deepEqual(server.writes().map((call) => `${call.method} ${call.path}`), ['DELETE /trash']);
   server.stats.server.last_backup_at = Date.now() - 40 * 86_400_000;
   await go('#/utenti');
-  await go('#/');
+  await go('#/panoramica');
   assert.match(text(), /L'ultima copia su un altro disco è di 40 giorni fa/);
   server.stats.server.last_backup_at = Date.now() - 3 * 86_400_000;
   await go('#/utenti');
-  await go('#/');
+  await go('#/panoramica');
   assert.ok(!text().includes('nass copia'), 'quando va tutto bene non c\'è nessun avviso');
   assert.match(text(), /è di 3 giorni fa/);
 
   // Quella che parte da sola ogni notte si aspetta molto prima, e chi legge deve sapere perché si è fermata.
   Object.assign(server.stats.server, { nightly_backup: true, last_backup_at: Date.now() - 4 * 86_400_000 });
   await go('#/utenti');
-  await go('#/');
-  assert.match(text(), /da allora non ce n'è un'altra completa.*sudo systemctl status nass-copia.*sudo nass copia/s);
+  await go('#/panoramica');
+  assert.match(text(), /da allora non ce n'è un'altra completa.*sudo systemctl status nass-copia/s);
   server.stats.server.last_backup_at = null;
   await go('#/utenti');
-  await go('#/');
+  await go('#/panoramica');
   assert.match(text(), /Non c'è ancora una copia su un altro disco.*Parte da sola ogni notte.*sudo systemctl status nass-copia/s);
   server.stats.server.last_backup_at = Date.now() - 2 * 86_400_000;
   await go('#/utenti');
-  await go('#/');
+  await go('#/panoramica');
   assert.ok(!text().includes('nass-copia'));
   assert.match(text(), /è di 2 giorni fa/);
 });
 
-test('sessione finita: si torna all\'accesso con un messaggio; la password sbagliata invece non fa uscire', async () => {
+test('sessione finita: si torna all\'accesso con un messaggio, e dopo si riparte da dove si era', async () => {
   await enter();
-  await go('#/profilo');
-  fill('Password attuale', 'sbagliata');
-  fill('Nuova password', 'corta');
-  press('Cambia password');
-  assert.match(text(), /Almeno 8 caratteri\./);
-  fill('Nuova password', 'una frase lunga');
-  fill('Ripeti la password', 'una frase diversa');
-  press('Cambia password');
-  assert.match(text(), /Le due password sono diverse\./);
-  fill('Ripeti la password', 'una frase lunga');
-  press('Cambia password');
-  await shows('Non è la password attuale.');
-  assert.ok(page.storage.get('nass.token'), 'si resta dentro');
-  fill('Password attuale', 'password-lunga');
-  press('Cambia password');
-  await until('cambiata', () => toast().startsWith('Password cambiata.'));
-  assert.equal(control('Password attuale').value, '');
-
   server.tokens.clear();
   page.location.hash = '#/utenti';
   await shows('La sessione è finita. Accedi di nuovo.');
   assert.equal(page.storage.size, 0);
-  await login('anna', 'una frase lunga');
+  await login('anna');
   await until('si riparte da dove si era', () => document.querySelector('h1')?.textContent === 'Utenti');
 });
 
@@ -710,6 +807,60 @@ test('il server non risponde: errore con "Riprova", poi tutto riprende', async (
   assert.match(text(), /Marco Bassi/);
 });
 
+test('il server si ferma per un motivo che conosce: la pagina lo dice finché non torna', async () => {
+  await enter();
+  const lost = document.querySelector('.lost')!;
+  for (const [away, why] of [['disk', /si è staccato\. Quando lo ricolleghi, Mind riparte da solo\.$/], ['disk_error', /ha dato un errore\. Mind lo controlla e riparte da solo/], [undefined, /^Il server non risponde\./]] as const) {
+    if (away) server.leave(away);
+    // Prima arriva il motivo, poi si chiude.
+    await pause(20);
+    server.down = true;
+    server.dropStreams();
+    await until('se ne accorge', () => !lost.hidden);
+    assert.match(lost.textContent, why);
+    server.down = false;
+    // Chi torna sulla pagina non aspetta: si riprova subito.
+    document.dispatchEvent(new Event('visibilitychange'));
+    await until('è tornato', () => lost.hidden);
+  }
+});
+
+test('la rete del computer torna: ci si ricollega senza aspettare il prossimo tentativo', async () => {
+  await enter();
+  const lost = document.querySelector('.lost')!;
+  server.down = true;
+  server.dropStreams();
+  await until('se ne accorge', () => !lost.hidden);
+  server.down = false;
+  page.window.fire('online');
+  await until('è tornato', () => lost.hidden && server.listeners === 1);
+  // Anche una connessione che sembra ancora buona si rifà: con la rete di prima se n'è andata anche lei.
+  const before = server.calls.filter(({ path }) => path === '/live').length;
+  page.window.fire('online');
+  await until('un\'altra', () => server.calls.filter(({ path }) => path === '/live').length > before && server.listeners === 1);
+  assert.ok(lost.hidden);
+});
+
+test('la rete torna mentre un tentativo è già in viaggio: si riprova subito, non dopo venti secondi', async () => {
+  await enter();
+  const lost = document.querySelector('.lost')!;
+  server.down = true;
+  server.dropStreams();
+  await until('se ne accorge', () => !lost.hidden);
+  // Dopo cinque tentativi falliti ne passano venti prima del prossimo.
+  for (let i = 0; i < 5; i++) {
+    document.dispatchEvent(new Event('visibilitychange'));
+    await pause(10);
+  }
+  server.down = false;
+  let isAsked = false;
+  server.traps.push({ match: 'GET /live', work: () => new Promise((resolve) => (isAsked = true, setTimeout(resolve, 200))) });
+  document.dispatchEvent(new Event('visibilitychange'));
+  await until('un tentativo', () => isAsked);
+  page.window.fire('online');
+  await until('è tornato', () => lost.hidden && server.listeners === 1);
+});
+
 test('aggiornamenti dal vivo: si vedono tutti, anche quelli di una scheda duplicata, dopo un\'interruzione si recupera', async () => {
   const { marco } = await enter();
   await go('#/utenti');
@@ -727,20 +878,7 @@ test('aggiornamenti dal vivo: si vedono tutti, anche quelli di una scheda duplic
   await until('ricollegato e riletto', () => server.listeners === 1 && text().includes('Marco Neri'));
   server.users[0]!['role'] = 'member';
   server.signal(['me']);
-  await shows('Ciao Anna Ferri');
-});
-
-test('chi non amministra vede solo come usare l\'app e il cambio password', async () => {
-  await enter('marco');
-  check();
-  assert.match(text(), /Ciao Marco Bassi/);
-  assert.match(text(), /Mind si usa dall'app/);
-  assert.equal(server.calls.filter((call) => call.path.startsWith('/admin')).length, 0, 'nessuna richiesta che verrebbe rifiutata');
-  page.location.hash = '#/utenti';
-  await pause(20);
-  assert.match(text(), /Ciao Marco Bassi/);
-  press('Esci');
-  await shows('Hai chiuso la sessione.');
+  await until('non amministra più', () => page.location.hash === '#/file' && !text().includes('Permessi'));
 });
 
 test('prima configurazione: tre passi, gli errori riportano dove correggere, alla fine il codice QR', async () => {
@@ -777,12 +915,13 @@ test('prima configurazione: tre passi, gli errori riportano dove correggere, all
   press('Configura il server');
   await shows('Il server è pronto');
   await shows(FINGERPRINT.slice(0, 4).toUpperCase());
+  assert.match(text(), /puoi usare tutto da qui, nel browser\./);
   check();
   assert.deepEqual(server.writes().at(-1)!.body, {
     setup_code: 'K7QF-2M9X', server_name: 'Casa', display_name: 'Giò', username: 'gio', password: 'una frase lunga', starter_classes: true, device: { name: 'Safari su Mac', platform: 'web', app_version: null },
   });
-  press('Vai al pannello');
-  await shows('liberi su');
+  press('Comincia');
+  await until('dentro, dai file', () => page.location.hash === '#/file' && document.querySelector('.shell h1')?.textContent === 'File');
 
   server = new FakeServer();
   server.needsSetup = true;

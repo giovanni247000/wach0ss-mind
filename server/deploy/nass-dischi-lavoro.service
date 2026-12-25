@@ -1,0 +1,40 @@
+# I lavori lunghi sui dischi: cancellarne uno, spostarci i file, eliminare quelli di prima. Continuano anche quando il server è spento, e se manca la corrente
+# riprendono da soli. Che cosa fare lo dice il file in-corso, che scrive l'aiutante; quando è fatto il file sparisce.
+# Per vedere com'è andata:  journalctl -u nass-dischi-lavoro
+
+[Unit]
+Description=Mind: un lavoro sui dischi
+ConditionPathExists=/var/lib/nass-dischi/in-corso
+After=nass.service local-fs.target
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+Type=exec
+ExecStart=/opt/nass/node/bin/node --disable-warning=ExperimentalWarning /opt/nass/src/storage/job.ts
+# Comunque sia finita, il server non resta spento.
+ExecStopPost=-/bin/rm -f /run/nass-dischi/fermo
+ExecStopPost=-/bin/systemctl start --no-block nass.service
+Restart=on-failure
+RestartSec=10
+Environment=LC_ALL=C NODE_ENV=production
+UMask=0077
+RuntimeDirectory=nass-dischi
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+StateDirectory=nass-dischi
+StateDirectoryMode=0700
+# Intanto gli altri devono poter lavorare.
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+
+# Come in nass-dischi.service, niente che dia a questo servizio un elenco dei dischi tutto suo.
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

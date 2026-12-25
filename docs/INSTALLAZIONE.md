@@ -10,9 +10,9 @@ Sul server il programma si chiama `nass`: è il comando che scriverai nel termin
 - **Un computer sempre acceso**: un Raspberry Pi 4 o 5 (va bene anche il 3), un mini PC o un vecchio portatile, con Raspberry Pi OS, Debian o Ubuntu **a 64 bit**. Con un altro Linux si può
   usare [Docker](#con-docker).
 - **Un SSD per i file.** La scheda SD va bene per il sistema, non per i file: a forza di scriverci si consuma, e quando si rompe non avvisa.
-- **Un secondo disco per le copie di sicurezza.** Qualunque disco si può rompere, da un giorno all'altro. Con una copia sola, quel giorno i file sono persi.
+- **Un secondo disco per le copie di sicurezza.** Qualunque disco si può rompere, da un giorno all'altro. Se i file stanno in un posto solo, quel giorno sono persi.
 - **Un cavo di rete** tra il computer e il router. Con il Wi-Fi funziona, ma è più lento.
-- **Un iPhone con iOS 26.1 o successivo** per ogni persona, cioè dall'iPhone 11 in poi. L'app è solo per iPhone.
+- **Per ogni persona un iPhone con iOS 26.1 o successivo**, cioè dall'iPhone 11 in poi, **oppure un computer** con un browser aggiornato. L'app è solo per iPhone.
 
 Con un Raspberry Pi usa il suo alimentatore ufficiale: se la corrente non basta, i dischi USB si scollegano da soli.
 
@@ -34,6 +34,15 @@ ssh pi@nas.local
 ## Un disco per i file
 
 Se i file possono stare sul disco del sistema, perché è un SSD capiente, salta questo passo.
+
+**Dal browser**, che è la strada più semplice, il disco lo prepara Mind. Adesso basta collegarlo: installa Mind, fai [la prima configurazione](#la-prima-configurazione), poi dal browser apri
+«Dischi». Il disco è lì: premi «Usa questo disco…», scegli «Per i file di Mind» e conferma. Mind lo prepara, ci sposta i suoi file e da quel momento usa quello: il disco deve restare sempre
+collegato.
+
+Se il disco contiene già qualcosa, la pagina dice che cosa. Per cancellarlo premi «Altro» e «Cancella tutto e usalo per Mind…»: ti chiede la password e, se il disco era collegato da un po', di
+staccarlo e riattaccarlo, per avere la certezza che sia proprio quello. Un disco che sta dentro il computer da lì si prepara solo se è vuoto: altrimenti si fa dal terminale.
+
+**Dal terminale**, se preferisci fare da te o se usi [Docker](#con-docker), i passi sono quattro.
 
 > **Attenzione.** Preparare un disco cancella tutto ciò che contiene. Controlla due volte di aver scelto quello giusto.
 
@@ -64,10 +73,11 @@ sudo blkid -s UUID -o value /dev/sda1
 Apri l'elenco dei dischi con `sudo nano /etc/fstab` e aggiungi in fondo questa riga, con il codice che hai letto:
 
 ```
-UUID=il-codice-che-hai-letto  /mnt/disco  ext4  defaults,noatime,nofail,x-systemd.device-timeout=30  0  2
+UUID=il-codice-che-hai-letto  /mnt/disco  ext4  defaults,noatime,errors=remount-ro,nofail,x-systemd.device-timeout=30  0  2
 ```
 
-`nofail` è importante: senza, il giorno in cui il disco è scollegato il computer non si accende più.
+`nofail` è importante: senza, il giorno in cui il disco è scollegato il computer non si accende più. `errors=remount-ro` ferma il disco al primo errore grave, invece di continuare a scriverci
+sopra: Mind se ne accorge, lo fa controllare e riparte.
 
 **4. Controlla** che funzioni:
 
@@ -87,7 +97,7 @@ Sul server basta un comando, che scarica Mind da GitHub e lo installa:
 git clone https://github.com/giovanni247000/wach0ss-mind.git && sudo bash wach0ss-mind/install.sh
 ```
 
-Così i file stanno sul disco del sistema, in `/var/lib/nass`. Per tenerli sul disco che hai preparato qui sopra aggiungi `--dati` e la cartella:
+Per ora i file stanno sul disco del sistema, in `/var/lib/nass`: il disco per loro lo scegli dopo, dal browser. Se invece l'hai già preparato dal terminale, aggiungi `--dati` e la cartella:
 
 ```bash
 git clone https://github.com/giovanni247000/wach0ss-mind.git && sudo bash wach0ss-mind/install.sh --dati /mnt/disco/nass
@@ -107,8 +117,9 @@ su -
 apt update && apt install -y sudo git && adduser anna sudo
 ```
 
-Lo script dice che cosa sta per fare e aspetta la tua conferma. Installa i programmi per le anteprime di foto, video, musica e PDF, Node.js se manca, e Mind; crea l'archivio e il servizio
-che parte insieme al computer. In fondo può scrivere una o più righe «Da fare», con ciò che non può decidere da solo.
+Lo script dice che cosa sta per fare e aspetta la tua conferma. Installa i programmi per le anteprime di foto, video, musica e PDF e quelli per preparare i dischi, Node.js se manca, e Mind; crea
+l'archivio, il servizio che parte insieme al computer e un aiutante che lavora sui dischi quando lo chiedi dal browser. In fondo può scrivere una o più righe «Da fare», con ciò che non può
+decidere da solo.
 
 Se si interrompe scrive il comando per ripartire da ciò che manca. È la seconda parte di quello di prima, con le stesse opzioni: `sudo bash wach0ss-mind/install.sh`. Con `git clone` si
 fermerebbe subito, perché la cartella c'è già.
@@ -123,9 +134,11 @@ Alla fine mostra un codice QR. Il programma sta in `/opt/nass`; la cartella `wac
 
 Il codice QR si è chiuso? `sudo nass codice` ne mostra uno nuovo.
 
-Senza iPhone puoi fare lo stesso dal browser di un computer, all'indirizzo scritto sotto il codice QR, che è simile a `https://192.168.1.20:8443`. Il browser avvisa che la connessione non è
-privata: è perché il certificato l'ha fatto il tuo server, e il browser non lo conosce. La connessione è cifrata lo stesso. Per essere sicuro che a rispondere sia proprio lui, confronta
+**Il browser** di un computer va bene lo stesso, anche senza iPhone: apri l'indirizzo scritto sotto il codice QR, che è simile a `https://192.168.1.20:8443`. Avvisa che la connessione non è
+privata: è perché il certificato l'ha fatto il tuo server, e il browser non lo conosce. La connessione è cifrata lo stesso. Per avere la certezza che a rispondere sia proprio lui, confronta
 l'impronta SHA-256 mostrata dal browser con quella che scrive `sudo nass impronta`.
+
+**I dischi** si scelgono da lì, alla voce «Dischi»: uno [per i file](#un-disco-per-i-file), un altro per le [copie di sicurezza](#copie-di-sicurezza).
 
 **Le classi** decidono chi vede che cosa. Ogni file ne ha una o più, e i permessi si danno per classe, persona per persona: guardare, aggiungere, modificare, eliminare. In una classe
 condivisa chi ha il permesso vede i file di tutti; in una classe «Personale» ognuno vede soltanto i propri.
@@ -152,7 +165,7 @@ già collegati lo imparano da soli la prima volta che sono in casa.
    ```
 
    Il secondo comando mostra un indirizzo: aprilo e accedi, o crea un account.
-2. Installa l'app Tailscale su ogni iPhone che userà Mind, e invita nella rete le altre persone dal sito di Tailscale.
+2. Installa l'app Tailscale su ogni iPhone e su ogni computer che userà Mind da fuori casa, e invita nella rete le altre persone dal sito di Tailscale.
 3. Nell'elenco dei dispositivi, sul sito di Tailscale, copia il nome del server, che finisce con `.ts.net`. Lì accanto disattiva anche la scadenza della chiave («Disable key expiry»):
    altrimenti dopo qualche mese il server si scollega.
 4. In Mind scrivi il nome con la porta: `https://nas.nome-rete.ts.net:8443`.
@@ -216,14 +229,26 @@ location / {
 
 Ogni notte il server mette da parte una copia del suo database, e tiene le ultime 14. Serve se il database si rovina, non se si rompe il disco: per quello ci vuole un secondo disco.
 
-Prepara il secondo disco [come il primo](#un-disco-per-i-file), con un'altra cartella: qui è `/mnt/copia`. Se ne hai uno con dentro altre cose, anche in formato exFAT, va bene lo stesso: non
-formattarlo, in `/etc/fstab` metti `exfat` al posto di `ext4` e `0  0` in fondo, e scegli per la copia una cartella tutta sua, come `/mnt/copia/nass`. Poi:
+**Dal browser.** Collega il secondo disco e apri «Dischi». Premi «Usa questo disco…», oppure «Altro» se contiene già qualcosa, e scegli la copia di sicurezza. Mind ci aggiunge la cartella
+`copia-mind` e non tocca il resto: va bene anche un disco con altre cose, in formato exFAT o NTFS. La prima copia comincia subito, e può volerci qualche ora; poi si fa da sola ogni notte, verso le
+quattro e mezza, e copia solo le novità.
+
+Il disco si può anche tenere altrove: prima di staccarlo premi «Scollega», e quando lo ricolleghi la copia parte da sola.
+
+**Dal terminale.** Prepara il secondo disco [come il primo](#un-disco-per-i-file), con un'altra cartella: qui è `/mnt/copia`. Se ne hai uno exFAT con dentro altre cose non formattarlo: in
+`/etc/fstab` la sua riga è questa, e la copia la può leggere solo `root`. Per la copia scegli una cartella tutta sua, come `/mnt/copia/nass`.
+
+```
+UUID=il-codice-che-hai-letto  /mnt/copia  exfat  noatime,nosuid,nodev,noexec,uid=0,gid=0,fmask=0177,dmask=0077,iocharset=utf8,nofail,x-systemd.device-timeout=30  0  0
+```
+
+Poi:
 
 ```bash
 sudo nass copia /mnt/copia
 ```
 
-Il server può restare acceso. La prima volta copia tutto, e può volerci qualche ora; poi solo le novità. Se si interrompe, basta ripetere il comando. Per farla ogni notte, da sola:
+Il server può restare acceso. Se si interrompe, basta ripetere il comando. Per farla ogni notte, da sola:
 
 ```bash
 sudo /opt/nass/deploy/install.sh --copia /mnt/copia
@@ -231,48 +256,115 @@ sudo /opt/nass/deploy/install.sh --copia /mnt/copia
 
 Ogni tanto controlla che vada tutto bene:
 
-- `sudo nass stato` dice la data dell'ultima copia su un altro disco. L'app, in Altro › Amministrazione, e il browser, in Panoramica, avvisano quando ha più di un mese; se deve partire
-  da sola ogni notte, già dopo tre giorni.
-- `sudo systemctl status nass-copia` racconta com'è andata l'ultima notte.
+- La pagina «Dischi» dice di quando è l'ultima copia, e che cosa fare se una non riesce. Anche l'app, in Altro › Amministrazione, e il browser, in Panoramica, avvisano quando ha più di un mese; se
+  deve partire da sola ogni notte, già dopo tre giorni.
+- Dal terminale lo dice `sudo nass stato`, insieme alla cartella in cui va; `sudo systemctl status nass-copia` racconta com'è andata l'ultima notte.
 - `sudo nass controlla /mnt/copia --sha256` rilegge tutta la copia, da cima a fondo. Se trova qualcosa di rovinato, `sudo nass copia /mnt/copia` lo riprende dall'archivio.
 
 Tre cose da sapere:
 
-- La copia segue l'archivio: ciò che elimini da Mind alla copia successiva sparisce anche lì. Se però manca più di metà dei file il comando si ferma e ti dice come andare avanti, perché
-  potrebbe essere un guaio.
+- La copia segue l'archivio: ciò che elimini da Mind alla copia successiva sparisce anche lì. Se però manca più di metà dei file si ferma e ti chiede che cosa fare, perché potrebbe essere un
+  guaio.
 - La copia non è cifrata e contiene i file di tutti, anche quelli personali. Tienila in un posto sicuro.
-- Un furto o un incendio si portano via tutti e due i dischi. Se puoi, tieni un terzo disco da un'altra parte e aggiornalo ogni tanto con lo stesso comando.
+- Un furto o un incendio si portano via tutti e due i dischi. Se puoi, tieni un terzo disco da un'altra parte e aggiornalo ogni tanto con `sudo nass copia`.
 
 ## Rimettere una copia
 
 `nass ripristina` spegne il server, rimette la copia e lo riaccende. Gli iPhone continuano a funzionare come prima: non vanno ricollegati.
 
-**Il disco dei file si è rotto.** Prepara [quello nuovo](#un-disco-per-i-file) e collegalo alla stessa cartella: in `/etc/fstab` la sua riga prende il posto di quella del vecchio. Poi:
+Negli esempi i file stanno in `/mnt/disco/nass` e la copia in `/mnt/copia`. Se hai scelto i dischi dal browser le cartelle sono simili a `/mnt/mind-1a2b3c4d/nass` e
+`/mnt/mind-5e6f7a8b/copia-mind`: le tue le mostra questo comando, alle voci `NASS_DATA_DIR` e `NASS_COPIA`.
+
+```bash
+sudo grep ^NASS_ /etc/nass/nass.env
+```
+
+**Il disco dei file si è rotto, e l'avevi scelto dal browser.** Stacca quello rotto, collega quello nuovo e ricomincia da un Mind vuoto, indicando la cartella della tua copia:
+
+```bash
+sudo mv /etc/nass/nass.env /etc/nass/nass.env.prima
+sudo bash wach0ss-mind/install.sh --copia /mnt/mind-5e6f7a8b/copia-mind
+```
+
+Rifai [la prima configurazione](#la-prima-configurazione) con un nome utente e una password qualunque: servono solo per aprire «Dischi» e scegliere quello nuovo
+[per i file](#un-disco-per-i-file). Intanto può esserci scritto che la copia non è riuscita, ed è giusto: quella buona non va sovrascritta con un Mind vuoto. Alla fine rimettila:
+
+```bash
+sudo nass ripristina /mnt/mind-5e6f7a8b/copia-mind
+```
+
+Da qui valgono di nuovo il nome utente e la password di prima, e la copia continua ogni notte. Se in `nass.env` avevi cambiato altro, per esempio la porta, riprendilo da `nass.env.prima`.
+
+**Il disco dei file si è rotto, e l'avevi preparato dal terminale.** Prepara [quello nuovo](#un-disco-per-i-file) allo stesso modo e collegalo alla stessa cartella: in `/etc/fstab` la sua riga
+prende il posto di quella del vecchio. Poi:
 
 ```bash
 sudo nass ripristina /mnt/copia
 ```
 
-**Cambi computer.** Se i file stanno su un disco esterno, collegalo al computer nuovo senza formattarlo (bastano i passi 3 e 4) e [installa Mind](#installazione) indicando la stessa cartella: lo
-script riconosce l'archivio. Altrimenti installa Mind come la prima volta, fermati quando vedi il codice QR e rimetti la copia con lo stesso comando. Poi lascia spento il computer vecchio.
+**Si è rotta la scheda SD, o cambi computer, e i file stanno su un disco esterno.** Collega il disco senza formattarlo, [installa Mind](#installazione) senza opzioni e fai la prima
+configurazione con un nome utente e una password qualunque. Poi apri «Dischi» e, sulla scheda di quel disco, premi «Passa a questi file…»: da lì in poi rientri con il nome utente e la password
+di prima. Se c'è anche il disco delle copie, premi «Riprendi le copie su questo disco».
 
-**Il database si è rovinato**, ma i file ci sono ancora. Bastano le copie notturne, che stanno nella cartella dei file:
+Dal terminale, invece: collega il disco con i passi 3 e 4 di [Un disco per i file](#un-disco-per-i-file), e installa Mind indicando la sua cartella con `--dati`. Lo script riconosce l'archivio.
+
+**Ti è rimasta soltanto la copia.** Installa Mind come la prima volta e, se i file vanno su un altro disco, sceglilo. Prima di caricare qualunque cosa collega il disco della copia (qui è `sda1`: il
+nome giusto lo dice `lsblk`) e rimettila. Se l'avevi fatta dal browser sta nella cartella `copia-mind`:
+
+```bash
+sudo mkdir -p /mnt/copia
+sudo mount /dev/sda1 /mnt/copia
+sudo nass ripristina /mnt/copia/copia-mind
+sudo umount /mnt/copia
+```
+
+Poi, in «Dischi», premi «Riprendi le copie su questo disco». Se hai cambiato computer, lascia spento quello vecchio.
+
+**Mind è già installato, e il disco con i file viene da un'altra installazione.** Un Mind usa un gruppo di file alla volta. Se il tuo è ancora vuoto basta «Passa a questi file…», come qui sopra.
+Se contiene già dei file si cambia dal terminale: collega il disco con i passi 3 e 4 di [Un disco per i file](#un-disco-per-i-file), senza formattarlo, e poi:
+
+```bash
+sudo mv /etc/nass/nass.env /etc/nass/nass.env.prima
+sudo bash wach0ss-mind/install.sh --dati /mnt/disco/nass
+```
+
+I file che usavi fino a quel momento restano dove sono, ma non si vedono più: per tornarci servono gli stessi due comandi, con la loro cartella. Se stavano su un disco scelto dal browser, che si
+scollega da solo appena apri «Dischi», prima ricollegalo con i passi 3 e 4 di [Un disco per i file](#un-disco-per-i-file), senza formattarlo e in una cartella tutta sua, per esempio
+`/mnt/miei`: quella da indicare è allora `/mnt/miei/nass`. Dove vanno le copie si sceglie di nuovo.
+
+**Il database si è rovinato**, ma i file ci sono ancora. Bastano le copie di ogni notte, che stanno nella cartella dei file:
 
 ```bash
 sudo ls /mnt/disco/nass/backups
 sudo nass ripristina /mnt/disco/nass/backups/nass-20261224.db
 ```
 
-**Rivuoi un solo file**, eliminato da troppo tempo per essere ancora nel cestino. Nella copia i file hanno nomi che capisce solo Mind; questo comando li mostra in cartelle normali, con i loro nomi
-veri, senza occupare altro spazio (tranne che su exFAT). Prendi quello che ti serve, poi elimina la cartella `leggibile`:
+**Rivuoi un solo file**, eliminato da troppo tempo per essere ancora nel cestino. Serve una copia fatta prima che lo eliminassi, per esempio quella di un terzo disco che aggiorni ogni tanto: la
+copia di ogni notte segue l'archivio, e non ce l'ha più.
+
+Se è proprio il disco delle copie di ogni notte, e da allora era staccato, prima di ricollegarlo spegni la copia: altrimenti riparte subito, e toglie il file anche da lì.
+
+```bash
+sudo systemctl disable --now nass-copia.timer
+```
+
+Nella copia i file hanno nomi che capisce solo Mind. Questo comando li mostra in cartelle normali, con i loro nomi veri, senza occupare altro spazio (tranne che su exFAT):
 
 ```bash
 sudo NASS_DATA_DIR=/mnt/copia nass esporta /mnt/copia/leggibile
 ```
 
+Prendi quello che ti serve, poi elimina la cartella `leggibile`. Se avevi spento la copia, riaccendila con `sudo systemctl enable --now nass-copia.timer`.
+
 ## Spostare i file su un altro disco
 
-Prepara il disco nuovo, per esempio in `/mnt/nuovo`, e dai questi tre comandi. Con molti file il secondo può durare ore, e intanto il server resta spento:
+**Dal browser.** Collega il disco nuovo, apri «Dischi», premi «Usa questo disco…» e scegli «Per i file di Mind», come [la prima volta](#un-disco-per-i-file). Mentre i file si copiano puoi usare
+Mind; alla fine si spegne per qualche minuto, e si riaccende da solo con il disco nuovo. Se manca la corrente riprende da dove era arrivato.
+
+I file di prima restano dov'erano: li elimini tu, dalla stessa pagina, quando hai visto che c'è tutto. Finché non lo fai, o non togli il loro avviso, non si può fare un altro spostamento.
+
+**Dal terminale.** Serve anche per riportare i file sul disco del sistema, in `/var/lib/nass`, che dal browser non si può. Prepara il disco nuovo, per esempio in `/mnt/nuovo`, e dai questi tre
+comandi. Al posto di `/mnt/disco/nass` metti la cartella che `sudo nass stato` chiama «Cartella dei dati». Con molti file il secondo può durare ore, e intanto il server resta spento:
 
 ```bash
 sudo systemctl stop nass
@@ -280,7 +372,8 @@ sudo cp -aT /mnt/disco/nass /mnt/nuovo/nass
 sudo /opt/nass/deploy/install.sh --dati /mnt/nuovo/nass
 ```
 
-Lo script controlla che nella cartella nuova ci sia proprio il tuo archivio, e riaccende il server. Quella di prima la elimini tu, quando hai visto che c'è tutto.
+Lo script controlla che nella cartella nuova ci sia proprio il tuo archivio, e riaccende il server. Quella di prima la elimini tu, quando hai visto che c'è tutto. Se quella di prima stava su
+un disco scelto dal browser, quel disco si scollega da solo appena apri «Dischi»: ciò che contiene resta lì, e se non ti serve più lo cancelli da quella pagina.
 
 ## Aggiornare
 
@@ -290,8 +383,13 @@ Dalla cartella in cui avevi dato il primo comando:
 git -C wach0ss-mind pull && sudo bash wach0ss-mind/install.sh
 ```
 
-Scarica ciò che è cambiato e rifà soltanto i passi che servono. Lo script riconosce Mind, ricorda dove sono i file e non li tocca. Se la cartella `wach0ss-mind` non c'è più, ripeti il comando
-dell'installazione: fa lo stesso.
+Scarica ciò che è cambiato e rifà soltanto i passi che servono. Lo script riconosce Mind, ricorda dove sono i file e le copie, e non li tocca. Se la cartella `wach0ss-mind` non c'è più, ripeti il
+comando dell'installazione: fa lo stesso. Se in quel momento Mind sta facendo una copia o lavorando su un disco lo dice e si ferma: ripeti quando ha finito. Se avevi spento la copia di ogni
+notte, spenta resta.
+
+La pagina «Dischi» non c'era nella versione 1.0.0: chi aggiorna la trova pronta, e i dischi che usava restano collegati come prima. Se il disco dei file l'avevi preparato dal terminale, lo script
+scrive tra i «Da fare» la riga nuova da mettere in `/etc/fstab`: con quella, dalla prossima accensione, il disco si ferma al primo errore grave. Se le copie vanno su un disco exFAT cambia anche
+la sua, con quella in [Copie di sicurezza](#copie-di-sicurezza): così le può leggere solo `root`.
 
 Aggiorna anche Node.js, se l'aveva installato lui: da lì vengono pure le regole dell'ora legale dei vari Paesi, che ogni tanto cambiano. Al resto del computer pensi tu, ogni tanto:
 
@@ -306,8 +404,8 @@ sudo apt full-upgrade
 sudo /opt/nass/precedente/deploy/install.sh
 ```
 
-Se quella nuova aveva cambiato il database, lo script lo dice e scrive il comando per rimettere quello di prima dell'aggiornamento, che resta da parte per due settimane. In quel caso ciò che è stato aggiunto dopo sparisce dagli
-elenchi, ma i file non si perdono: per un mese restano nella cartella `lost`, e `sudo nass controlla` li elenca.
+Se quella nuova aveva cambiato il database, lo script lo dice e scrive il comando per rimettere quello di prima dell'aggiornamento, che resta da parte per due settimane. In quel caso ciò che è
+stato aggiunto dopo sparisce dagli elenchi, ma i file non si perdono: per un mese restano nella cartella `lost`, e `sudo nass controlla` li elenca.
 
 ## Il comando nass
 
@@ -325,15 +423,25 @@ Si usa sul server, da un terminale. `nass aiuto` elenca tutto, `nass aiuto copia
 | `nass esporta <cartella>` | Tutti i file in cartelle normali, con i loro nomi |
 | `nass controlla` | Ogni file ha il suo contenuto? |
 
-Se non sei amministratore del computer chiede la password di `sudo`.
+Può chiedere la password di `sudo`. Copiare, ripristinare, aggiornare e lavorare sui dischi si fa una cosa alla volta: se il turno è di un'altra il comando lo dice e si ferma, e basta
+ripeterlo dopo.
 
 **Dove sta che cosa**
 
 | | |
 |---|---|
-| `/mnt/disco/nass`, o `/var/lib/nass` | i file, il database e il certificato. Non spostare e non rinominare nulla a mano |
+| `/var/lib/nass`, o la cartella sul disco che hai scelto | i file, il database e il certificato. `sudo nass stato` dice qual è. Non spostare e non rinominare nulla a mano |
+| `/mnt/mind-1a2b3c4d` | un disco scelto dal browser: l'ultima parte viene dal suo codice. I file di Mind stanno in `nass`, le copie in `copia-mind` |
 | `/etc/nass/nass.env` | la configurazione, con ogni voce spiegata. Dopo una modifica: `sudo systemctl restart nass` |
+| `/var/lib/nass-dischi` | ciò che Mind ricorda dei dischi scelti dal browser |
 | `/opt/nass` | il programma, e questa guida |
+
+**I dischi dal browser** li può toccare soltanto chi amministra Mind, e per cancellarne uno serve la sua password. Se preferisci che da lì non si possa proprio, spegni l'aiutante che lo fa: gli
+aggiornamenti lo lasciano spento.
+
+```bash
+sudo systemctl disable --now nass-dischi.socket
+```
 
 ## Con Docker
 
@@ -370,6 +478,7 @@ docker compose exec nass nass codice
 
 I comandi sono gli stessi, preceduti da `docker compose exec nass`. Cambiano poche cose:
 
+- **I dischi** da dentro un contenitore non si vedono, e la pagina «Dischi» lo dice: per prepararli, spostare i file e fare le copie ci sono i comandi.
 - **L'indirizzo non deve cambiare**: con Docker il server non si annuncia nella rete di casa. Nel router assegna al computer un indirizzo fisso.
 - **Copie**: il disco deve essere dell'utente del contenitore, con `sudo chown 1000:1000 /mnt/copia`, e apparire anche lì dentro. Accanto a `compose.yaml` crea `compose.override.yaml`:
 
@@ -394,6 +503,8 @@ sudo /opt/nass/deploy/install.sh --disinstalla
 Toglie il programma e il servizio, e lascia i file: se reinstalli Mind li ritrova. Li elimina solo se, quando te lo chiede, scrivi per intero il percorso della loro cartella. Per portarli via
 con i loro nomi, prima usa `sudo nass esporta`.
 
+I dischi scelti dal browser restano collegati finché contengono qualcosa di Mind, e lo script scrive il comando per scollegarli.
+
 Mind si ricorda dove sono i file anche quando non ci sono più. Per ricominciare da capo in una cartella nuova, togli anche questo promemoria:
 
 ```bash
@@ -415,8 +526,14 @@ sudo journalctl -u nass -n 50
 - Prova con il codice QR di `sudo nass collega`.
 - Se succede solo ogni tanto, forse il computer si addormenta: [così resta sveglio](#che-cosa-serve).
 
-**Il server è spento, e `journalctl` dice «Non trovo l'archivio».** Il disco dei file è scollegato, oppure è un altro. Collegalo, poi `sudo mount -a`. Il server riprova ogni dieci secondi, e
-riparte da solo.
+**Il server è spento, e `journalctl` dice «Non trovo l'archivio».** Il disco dei file è scollegato, oppure è un altro. Collegalo: entro un minuto il server riparte da solo. Se non riparte prova
+un'altra porta USB, e guarda se il computer riconosce il disco con `lsblk -f`. Se si è rotto, [rimetti una copia](#rimettere-una-copia).
+
+**Un lavoro sui dischi si è fermato, o la pagina «Dischi» non funziona.** I file restano dov'erano, e la pagina dice che cosa si può fare. Ciò che è successo è scritto qui:
+
+```bash
+sudo journalctl -u nass-dischi -u nass-dischi-lavoro -n 50
+```
 
 **«La porta 8443 è già usata da un altro programma».** In `/etc/nass/nass.env` togli il `#` davanti a `NASS_PORT`, scegli un altro numero e riavvia con `sudo systemctl restart nass`. In casa gli
 iPhone trovano la porta nuova da soli; l'indirizzo da fuori casa va corretto a mano.
@@ -430,6 +547,38 @@ grande](#spostare-i-file-su-un-altro-disco).
 Se un altro programma ha riempito il disco fino all'ultimo byte, i file si leggono ancora, ma può darsi che non si riesca né a entrare nel browser né a svuotare il cestino, e che Mind, una volta
 spento, non riparta. Prima libera qualche decina di MB su quel disco, per esempio togliendo la copia notturna più vecchia: sta in `/mnt/disco/nass/backups`, o in
 `/var/lib/nass/backups`. Poi svuota il cestino.
+
+**«Il disco del server dà errori», o la pagina web dice che il disco dei file ha dato un errore.** Quando un disco dà un errore grave, Linux smette di usarlo per non peggiorare le cose. Se è un disco
+collegato al computer, Mind ci pensa da solo: si ferma, lo fa controllare, lo ricollega e riparte, di solito in meno di un minuto. Con un disco grande e pieno il controllo può durare di più. Se è quello
+del sistema, per esempio la scheda SD di un Raspberry, bisogna riavviare il computer.
+
+A volte è solo il cavo, o un alimentatore troppo debole per il disco: prova prima a cambiare quelli. Se succede ancora il disco si sta rompendo. Controlla di avere una copia di sicurezza recente, collega un
+altro disco e sposta lì i file, dalla pagina «Dischi». Che cosa è successo lo dice il sistema:
+
+```bash
+sudo dmesg | grep -i -e error -e 'I/O' | tail -n 20
+```
+
+Se il danno è grave, il controllo non riesce a ripararlo da solo. Mind allora riparte lo stesso, ma in sola lettura: si entra, i file si aprono e si scaricano, e nessuno può aggiungere o cambiare nulla.
+Collega un altro disco e spostaci i file subito, dalla pagina «Dischi».
+
+**Riparare un disco a mano.** Serve se la pagina «Dischi» dice che il controllo non riesce a ripararlo da solo, o se Mind resta in sola lettura e non hai un altro disco su cui spostare i file. La
+riparazione può perdere qualcosa di ciò che era rovinato: se puoi, prima scarica altrove ciò che ti serve. Cerca il nome della parte che contiene i file, per esempio `sda1`:
+
+```bash
+lsblk -o NAME,SIZE,MODEL,FSTYPE,LABEL,MOUNTPOINT
+```
+
+Poi, con quel nome al posto di `sda1`:
+
+```bash
+sudo systemctl stop nass
+sudo umount /dev/sda1
+sudo fsck -y /dev/sda1
+sudo systemctl start nass
+```
+
+Se `umount` risponde «not mounted» va bene lo stesso: il disco non era collegato.
 
 **Mancano le anteprime** di foto, video o PDF. Se `sudo nass stato` elenca dei «Programmi mancanti», `sudo /opt/nass/deploy/install.sh` li installa e le anteprime arrivano da sole.
 

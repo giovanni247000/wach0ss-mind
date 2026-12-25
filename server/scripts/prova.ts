@@ -1,27 +1,24 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { createApp, createArchive } from '../src/app.ts';
+import { createApp, createArchive, type App } from '../src/app.ts';
+import { newSetupCode } from '../src/auth/setup.ts';
 import { readConfig } from '../src/config.ts';
 import { deepLink } from '../src/net/links.ts';
 import { qrTerminal } from '../src/net/qr.ts';
 import { landscape, pdf, song } from './contenuti.ts';
 
 // `npm run prova`: un server pieno di dati inventati, per provare l'app senza toccare i propri file.
-// Passa solo dalle rotte pubbliche dell'API, quindi è anche una prova generale di tutto il server.
+// Passa solo dalle rotte pubbliche dell'API, quindi è anche una prova generale di tutto il server. Con `-- --dischi` ha anche dei dischi inventati (dischi-finti.ts).
 
 const PASSWORD = 'prova-prova';
-const dir = resolve(process.argv[2] ?? join(import.meta.dirname, '..', 'dati-di-prova'));
-const isNew = !existsSync(join(dir, 'nass.db'));
+const [given] = process.argv.slice(2).filter((arg) => !arg.startsWith('--'));
+const dir = resolve(given ?? join(import.meta.dirname, '..', 'dati-di-prova'));
 const config = {
   ...readConfig({ ...process.env, NASS_DATA_DIR: dir, NASS_SETUP_CODE: 'PROV-AAAA', NASS_LOG: process.env['NASS_LOG'] ?? 'warn' }),
   httpPort: Number(process.env['NASS_HTTP_PORT'] ?? 0),
 };
-if (isNew) createArchive(config);
-const app = createApp(config);
-if (isNew) (await import('../src/auth/setup.ts')).newSetupCode(app.ctx);
-const { httpPort } = await app.start();
-const base = `http://127.0.0.1:${httpPort}/api/v1`;
+let base = '';
 
 async function call(token: string, method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<any> {
   const raw = body instanceof Uint8Array;
@@ -173,14 +170,33 @@ async function fill(): Promise<void> {
   await event(anna, 'Compleanno di Sofia', 'Studio', { all_day: true, start_date: day(9), end_date: day(9), recurrence: { freq: 'yearly', interval: 1, weekdays: null, month_mode: 'day', until: null, count: null } });
 }
 
-if (isNew) {
+/** I dati di prova, in un server appena nato. */
+async function prepare(app: App, httpPort: number | null): Promise<void> {
+  base = `http://127.0.0.1:${httpPort}/api/v1`;
+  newSetupCode(app.ctx);
   process.stdout.write('Preparo i dati di prova…\n');
   await fill();
 }
-for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => void app.close().then(() => process.exit(0)));
-const link = deepLink(app.ctx, 'pair');
+
+let link: string;
+let close: () => Promise<void>;
+if (process.argv.includes('--dischi')) {
+  const { trialDisks } = await import('./dischi-finti.ts');
+  const computer = await trialDisks(join(dir, 'dischi'), config, prepare);
+  link = deepLink(computer.app!.ctx, 'pair');
+  close = () => computer.stopServer();
+} else {
+  const isNew = !existsSync(join(dir, 'nass.db'));
+  if (isNew) createArchive(config);
+  const app = createApp(config);
+  const { httpPort } = await app.start();
+  if (isNew) await prepare(app, httpPort);
+  link = deepLink(app.ctx, 'pair');
+  close = () => app.close();
+}
+for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => void close().then(() => process.exit(0)));
 process.stdout.write(
   `\n${qrTerminal(link)}\nServer di prova acceso. Inquadra il QR con Mind, oppure copia questo collegamento e tocca "Incolla" nell'app:\n\n${link}\n\n` +
-    `Nel simulatore basta scrivere l'indirizzo localhost:${app.ctx.config.port}. Pannello web: https://localhost:${app.ctx.config.port}\n` +
+    `Nel simulatore basta scrivere l'indirizzo localhost:${config.port}. Pannello web: https://localhost:${config.port}\n` +
     `Utenti: anna (amministra), marco, sofia, luca. La password di tutti è scritta in cima a scripts/prova.ts.\nDati in ${dir}. Ctrl+C per spegnere.\n\n`,
 );

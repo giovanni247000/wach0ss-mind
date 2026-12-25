@@ -125,6 +125,13 @@ test('QR: solo link di Mind o https, mai conservato dal browser', async (t) => {
     assert.deepEqual([code(reply), fields(reply)], [[422, 'validation'], ['data']], bad.slice(0, 40));
   }
   assert.deepEqual(fields(await ada.get('/admin/qr')), ['data']);
+
+  // Per collegare un altro dispositivo lo vede chiunque sia entrato: è lo stesso disegno.
+  const bea = nass.user('bea');
+  const own = await bea.fetch('/server/qr');
+  assert.deepEqual([own.status, own.headers.get('cache-control'), await own.text()], [200, 'no-store', await (await ask(pair_link)).text()]);
+  assert.equal((await bea.get('/admin/qr')).status, 403);
+  assert.equal((await nass.stranger().get('/server/qr')).status, 401);
 });
 
 // ---------------------------------------------------------------- Statistiche
@@ -155,7 +162,7 @@ test('statistiche: file, cestino, tipi, classi, persone, disco e ultima copia', 
   assert.deepEqual(stats.by_user, [{ user_id: ada.id, count: 1, bytes: 100 }, { user_id: bea.id, count: 3, bytes: 16 }]);
   assert.ok(stats.disk.total >= stats.disk.free && stats.disk.free > 0);
   assert.deepEqual(stats.server, {
-    version: '1.0.0', node: process.versions.node, platform: process.platform, arch: process.arch, uptime: 91, started_at: 1_766_566_800_000,
+    version: '1.1.0', node: process.versions.node, platform: process.platform, arch: process.arch, uptime: 91, started_at: 1_766_566_800_000,
     last_backup_at: 1_766_560_000_000, nightly_backup: false,
   });
   for (const [value, shown] of [['null', null], ['"ieri"', null], ['7', 7]] as const) {

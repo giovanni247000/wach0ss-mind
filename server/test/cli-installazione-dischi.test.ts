@@ -1,8 +1,10 @@
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { attach, mountUnit, pointFor } from '../src/storage/connect.ts';
+import { remember } from '../src/storage/memory.ts';
 import { sha256 } from './upload-help.ts';
 import { linux, program } from './cli-linux.ts';
 
@@ -46,23 +48,34 @@ test('su un disco esterno il servizio lo aspetta, fstab si spiega, le copie vann
   writeFileSync(pi.path('sys/power/state'), 'freeze mem disk\n');
   const [disk, copy, next] = [pi.path('mnt/disco-dati/nass'), pi.path('mnt/copia'), pi.path('mnt/nuovo/nass')];
   const said = await pi.install(0, ['--si', '--dati', disk, '--copia', copy]);
-  assert.match(said, /Da fare: Il disco in .*\/mnt\/disco-dati deve ricollegarsi.*\n {2}UUID=uuid-disco .*\/mnt\/disco-dati {2}ext4 {2}defaults,noatime,nofail,x-systemd\.device-timeout=30 {2}0 {2}2\n/);
+  assert.match(said, /Da fare: Il disco in .*\/mnt\/disco-dati deve ricollegarsi.*\n {2}UUID=uuid-disco .*\/mnt\/disco-dati {2}ext4 {2}defaults,noatime,errors=remount-ro,nofail,x-systemd\.device-timeout=30 {2}0 {2}2\n/);
   assert.match(said, /Da fare: Il firewall .* 8443\/tcp/);
   const [, awake] = /Da fare: Questo computer può addormentarsi.*\n {2}sudo (systemctl mask .*)\n/.exec(said)!;
   assert.equal((await pi.run('bash', ['-c', awake!])).code, 0);
-  const unit = pi.read('etc/systemd/system/nass.service');
-  assert.match(unit, /^After=network\.target .*mnt-disco\\x2ddati\.mount$/m);
-  assert.ok(unit.includes(`\nReadWritePaths=-${disk}\n`));
-  assert.ok(!/^RequiresMountsFor/m.test(unit));
-  assert.ok(existsSync(join(pi.fake, 'acceso-nass-copia.timer')));
+  assert.ok(pi.read('etc/systemd/system/nass.service').includes(`\nReadWritePaths=-${disk}\n`));
+  // Quale disco aspettare sta accanto ai servizi, scritto come lo scrive la pagina «Dischi»: dopo di lei non c'è nulla da cambiare, e viceversa.
+  const waits = ['nass', 'nass-copia'].map((service) => pi.read(`etc/systemd/system/${service}.service.d/50-dischi.conf`));
+  assert.match(waits[0]!, /^\[Unit\]\nWants=(\S+-mnt-disco\\x2ddati\.mount)\nAfter=\1\n\n\[Service\]\nReadWritePaths=-(\S+\/mnt\/disco-dati)\/nass\nEnvironment="NASS_RICOLLEGA=\2"\n$/m);
+  assert.match(waits[1]!, /^\[Unit\]\nWants=(\S+-mnt-copia\.mount)\nAfter=\1\n$/m);
+  // Questi dischi li collega /etc/fstab: se vengono strappati via, il loro posto si deve liberare.
+  const units = await Promise.all(['mnt/disco-dati', 'mnt/copia'].map((point) => mountUnit(pi.computer, pi.path(point))));
+  const loose = (): string[] => units.map((unit) => pi.read(`etc/systemd/system/${unit}.d/50-mind.conf`));
+  const [first, second] = loose();
+  assert.match(first!, /^\[Mount\]\nLazyUnmount=yes\n$/m);
+  await attach(pi.computer, 'nass', [pi.path('mnt/disco-dati')], [disk]);
+  await attach(pi.computer, 'nass-copia', [copy]);
+  assert.deepEqual(['nass', 'nass-copia'].map((service) => pi.read(`etc/systemd/system/${service}.service.d/50-dischi.conf`)), waits);
+  assert.deepEqual(loose(), [first, second]);
+  assert.ok(pi.enabled('nass-copia.timer'));
   assert.ok(pi.read('etc/nass/nass.env').includes(`\nNASS_COPIA=${copy}\n`));
   await pi.nass(0, 'copia', copy);
 
   // Chi disinstalla tenendo i file, e poi reinstalla, ritrova anche la copia di ogni notte senza ripetere --copia.
   assert.match(await pi.install(0, ['--disinstalla'], 's\n\n'), /I file sono ancora in/);
-  assert.ok(!existsSync(join(pi.fake, 'acceso-nass-copia.timer')));
+  assert.ok(!pi.enabled('nass-copia.timer'));
+  assert.deepEqual(readdirSync(pi.path('etc/systemd/system')), []);
   assert.match(await pi.install(0, ['--si']), /La copia di sicurezza, in /);
-  assert.ok(existsSync(join(pi.fake, 'acceso-nass-copia.timer')));
+  assert.ok(pi.enabled('nass-copia.timer'));
 
   // Il disco non c'è: ci si ferma subito, senza spegnere nulla e senza creare un altro archivio.
   renameSync(disk, `${disk}-via`);
@@ -101,6 +114,32 @@ test('un\'installazione interrotta non obbliga a tenere la cartella scelta la pr
   assert.ok(pi.read('etc/nass/nass.env').includes(`NASS_DATA_DIR=${pi.path('mnt/tank/nass')}\n`));
 });
 
+test('chi toglie Mind insieme ai file libera il loro disco; quello delle copie resta, e si dice dove sono anche i file di prima', async (t) => {
+  const pi = await linux(t);
+  const [uuid, other] = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'];
+  pi.mounts(['/', 'ext4', 'uuid-sistema', 'defaults'], [pointFor(uuid), 'ext4', uuid, '-'], [pointFor(other), 'ext4', other, '-']);
+  const [data, copies, previous] = [`${pointFor(uuid)}/nass`, `${pointFor(other)}/copia-mind`, '/srv/di-prima'].map(pi.path) as [string, string, string];
+  await pi.install(0, ['--si', '--dati', data, '--copia', copies]);
+  // Come li collega la pagina «Dischi».
+  const units = pi.path('etc/systemd/system');
+  const files = ['mnt-mind\\x2d11111111.mount', `dev-disk-by\\x2duuid-${uuid.replaceAll('-', '\\x2d')}.device.d/50-mind.conf`, `systemd-fsck@dev-disk-by\\x2duuid-${uuid.replaceAll('-', '\\x2d')}.service.d/50-mind.conf`, 'mnt-mind\\x2d22222222.mount'];
+  for (const name of files) {
+    mkdirSync(join(units, name, '..'), { recursive: true });
+    writeFileSync(join(units, name), `[Mount]\nWhere=${pointFor(other)}\n`);
+  }
+  mkdirSync(previous, { recursive: true });
+  const disk = { name: 'SSD', kind: 'disk', size: 1e12, managed: true, state: '{}' } as const;
+  remember(pi.computer, { archive: { ...disk, uuid, point: pi.path(pointFor(uuid)), folder: data, last_seen_at: null }, previous: { ...disk, uuid: null, point: '/', folder: previous, bytes: 5, moved_at: 1, complete: true, job: 'lavoro' } });
+  const bye = await pi.install(0, ['--disinstalla'], `s\n${data}\n`);
+  assert.match(bye, /Ho eliminato anche i file/);
+  assert.ok(bye.includes(`sudo rm -r ${previous}\n`) && bye.includes(`In ${copies} c'è ancora la copia di sicurezza.`), bye);
+  assert.match(bye, /Il disco in \/mnt\/mind-22222222 resta collegato.*\n {2}sudo systemctl disable --now 'mnt-mind\\x2d22222222\.mount' && sudo rm '\S+'\n/);
+  assert.ok(!bye.includes('mind-11111111 resta collegato'), bye);
+  assert.deepEqual(readdirSync(units), ['mnt-mind\\x2d22222222.mount']);
+  for (const path of ['var/lib/nass-dischi', 'etc/nass', 'opt/nass']) assert.ok(!existsSync(pi.path(path)), path);
+  assert.ok(!existsSync(pi.path(pointFor(uuid))), 'nemmeno la cartella in cui si collegava');
+});
+
 test('se Node.js manca si scarica da nodejs.org, e si usa solo se l\'impronta è giusta', async (t) => {
   const pi = await linux(t);
   // Quello del sistema è vecchio, o non sa fare Argon2.
@@ -123,6 +162,12 @@ test('se Node.js manca si scarica da nodejs.org, e si usa solo se l\'impronta è
   sums('f'.repeat(64));
   assert.match(await pi.install(1), /non è quello pubblicato/);
   assert.ok(!existsSync(pi.path('opt/nass/node')) && !existsSync(pi.path('opt/nass/node.nuovo')));
+
+  // Lo spazio finisce mentre lo si scarica: ciò che è arrivato si butta, o a mancare sarebbe proprio quello spazio.
+  const heal = pi.replaces('curl', '[ "$1" != -fSL ] || { echo mezzo >"$4"; echo "curl: (23) Failure writing output to destination" >&2; exit 23; }; vero "$@"');
+  assert.match(await pi.install(23), /curl: \(23\)/);
+  assert.ok(!existsSync(pi.path('opt/nass/node.nuovo')));
+  heal();
 
   sums(sha256(readFileSync(archive)));
   assert.match(await pi.install(1), new RegExp(`Scarico la ${process.version}`));

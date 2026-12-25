@@ -1,8 +1,8 @@
 import { ApiError, api } from './api.js';
-import { emoji } from './classes.js';
 import { messageOf, toast } from './dialogs.js';
 import { h, swap, throttle } from './dom.js';
-import { compare } from './format.js';
+import { compare, number } from './format.js';
+import { glyph, icon } from './icons.js';
 import { initials } from './people.js';
 
 // Pezzi che ritornano in più pagine.
@@ -10,25 +10,71 @@ import { initials } from './people.js';
 /** @typedef {import('./dom.js').Child} Child */
 /**
  * Ciò che una pagina riceve quando si apre.
+ * - `params`: le parti variabili dell'indirizzo, già decodificate; `query`: ciò che segue il punto interrogativo
+ * - `signal`: scatta andando altrove
+ * - `heading`: il titolo e ciò che gli sta intorno. `back` è un ritorno, `path` il percorso (indirizzo e nome di ogni passo), `mark` un segno davanti, `about` una riga sotto, `actions` i comandi.
+ *   Richiamata, cambia solo ciò che le si dà
+ * - `layout`: `text` si legge (predefinito), `wide` usa tutta la larghezza, `fill` occupa esattamente lo schermo e scorre dentro
+ * - `pane`: il nome e il contenuto del riquadro accanto al menu; su uno schermo stretto si apre con un pulsante
+ * - `onroute`: con questo la pagina resta aperta quando cambia solo il resto del suo indirizzo, e lo viene a sapere qui
+ * - `go`: va a un indirizzo; con `replace` senza lasciare un passo da ripercorrere tornando indietro
+ * - `top`: in cima, con il fuoco sul titolo: come appena aperta
+ * - `onchange`: avvisa delle modifiche, proprie e degli altri; `onrights`: persone, classi o permessi in `context` sono cambiati
+ * - `guard`: dice quante modifiche si perderebbero uscendo
  * @typedef {{
- *   params: string[], query: URLSearchParams, context: Context, body: HTMLElement,
- *   signal: AbortSignal,
- *   heading: (title: string, options?: { back?: [href: string, label: string], actions?: Child[] }) => void,
+ *   params: string[], query: URLSearchParams, context: Context, body: HTMLElement, signal: AbortSignal,
+ *   heading: (title: string, options?: { back?: [href: string, label: string], path?: [href: string, label: string][], mark?: Child, about?: Child, actions?: Child[] }) => void,
+ *   layout: (kind: 'text' | 'wide' | 'fill') => void,
+ *   pane: (label: string, ...children: Child[]) => void,
+ *   onroute: (work: (params: string[], query: URLSearchParams) => void) => void,
+ *   go: (hash: string, options?: { replace?: boolean }) => void, top: () => void,
  *   onchange: (topics: string[], work: () => void) => void,
+ *   onrights: (work: () => void) => void,
  *   guard: (count: () => number) => void,
- * }} Page `signal` scatta andando altrove, `onchange` avvisa delle modifiche fatte da altri, `guard` dice quante modifiche si perderebbero uscendo
+ * }} Page
  */
 /** @typedef {import('./people.js').User} User */
 /** @typedef {import('./people.js').AdminUser} AdminUser */
 /** @typedef {import('./classes.js').AdminClass} AdminClass */
-/** @typedef {{ id: string, name: string, version: string, fingerprint: string, addresses: { local: string[], remote: string | null }, trash_days: number, allow_unclassified: boolean }} Server */
-/** Vale finché dura la sessione. Gli inviti si possono mostrare solo appena creati: il server ne conserva l'impronta. `refresh` rilegge nome e ruolo. */
-/** @typedef {{ me: User & { session_id: string }, server: Server, invites: Map<string, import('./people.js').Invite>, refresh: () => Promise<void> }} Context */
+/** @typedef {{ id: string, name: string, version: string, fingerprint: string, addresses: { local: string[], remote: string | null }, trash_days: number, allow_unclassified: boolean,
+ *   features: { thumbnails: boolean, media: boolean, transcode: boolean } }} Server */
+/** Una classe com'è per chi guarda: `grant` sono i suoi permessi. */
+/** @typedef {{ id: string, area: import('./grants.js').Area, name: string, color: string, icon: string, description: string, scope: import('./grants.js').Scope, position: number,
+ *   name_template: string | null, grant: import('./grants.js').Grant }} Class */
+/**
+ * Vale finché dura la sessione.
+ * - `users`: tutte le persone, anche disattivate; `classes`: quelle che chi guarda può vedere, nell'ordine scelto
+ * - `invites`: si possono mostrare solo appena creati, perché il server ne conserva l'impronta
+ * - `refresh`: rilegge persone, classi e permessi; succede da solo quando cambiano
+ * - `mark`: il numero accanto a una voce del menu
+ * - `onspace`: `me.used_bytes` è cambiato; `onrights` allora non chiama nessuno
+ * - `signOut`: chiede, se c'è qualcosa da perdere, ed esce; `leave`: sul server la sessione non c'è più, si torna all'accesso con questo messaggio
+ * @typedef {{
+ *   me: User & { session_id: string, can: import('./people.js').Can, quota_bytes: number | null, used_bytes: number }, server: Server, users: User[], classes: Class[],
+ *   invites: Map<string, import('./people.js').Invite>, refresh: () => Promise<void>, onrights: (work: () => void, signal: AbortSignal) => void, onspace: (work: () => void, signal: AbortSignal) => void,
+ *   live: import('./live.js').Live, signal: AbortSignal, prefs: import('./keep.js').Preferences, mark: (section: string, count: number) => void,
+ *   uploads: import('./uploads.js').Uploads, player: import('./player.js').Player, signOut: () => Promise<void>, leave: (message: string) => void,
+ * }} Context
+ */
 
-export const badge = (/** @type {{ color: string, icon: string }} */ klass) => h('span', { class: 'badge', style: { '--c': klass.color }, 'aria-hidden': true }, emoji(klass.icon));
+/** Il riquadro colorato di una classe, come nell'app. */
+export const tile = (/** @type {{ color: string, icon: string }} */ klass) => h('span', { class: 'tile', style: { '--c': klass.color }, 'aria-hidden': true }, glyph(klass.icon));
+/** Una classe in poco spazio, accanto a un file. */
+export const chip = (/** @type {{ color: string, name: string }} */ klass) => h('span', { class: 'chip', style: { '--c': klass.color } }, klass.name);
 export const avatar = (/** @type {{ color: string, display_name: string }} */ user) => h('span', { class: 'avatar', style: { '--c': user.color }, 'aria-hidden': true }, initials(user.display_name));
 
 export const link = (/** @type {string} */ href, /** @type {Child[]} */ ...children) => h('a', { href }, ...children);
+
+/**
+ * Una voce del riquadro accanto al menu. `mark` è il nome di un'icona, o un elemento già pronto.
+ * @param {{ href: string, label: string, mark?: string | Node, count?: number | null, current?: boolean, id?: string }} options
+ */
+export const paneLink = ({ href, label, mark, count, current = false, id }) =>
+  h('a', { href, id, class: 'pane-link', 'aria-current': current ? 'page' : null }, typeof mark === 'string' ? icon(mark) : mark, h('span', { class: 'pane-label', dir: 'auto' }, label), !!count && h('span', { class: 'pane-count' }, number(count)));
+
+/** Un gruppo di voci, con il suo titolo e un comando accanto. */
+export const paneGroup = (/** @type {string} */ title, /** @type {Child} */ action, /** @type {Child[]} */ ...children) =>
+  h('div', { class: 'pane-group' }, h('div', { class: 'pane-title' }, h('h2', {}, title), action), ...children);
 
 /** Una parte di pagina: a sinistra di che cosa si tratta, a destra i comandi. */
 export const section = (/** @type {string} */ title, /** @type {Child} */ about, /** @type {Child[]} */ ...children) =>
@@ -119,9 +165,10 @@ async function copy(/** @type {string} */ text) {
     return done;
   }
 }
+/** Copia negli appunti, e lo dice. */
+export const copyText = async (/** @type {string} */ text) => ((await copy(text)) ? toast('Copiato') : toast('Il browser non permette di copiare: seleziona il testo e copialo a mano.', true));
 /** @param {string} label @param {string} text @param {string} [kind] */
-export const copyButton = (label, text, kind) =>
-  h('button', { type: 'button', class: kind, onclick: async () => ((await copy(text)) ? toast('Copiato') : toast('Il browser non permette di copiare: seleziona il testo e copialo a mano.', true)) }, label);
+export const copyButton = (label, text, kind) => h('button', { type: 'button', class: kind, onclick: () => copyText(text) }, label);
 
 /** Il codice QR di un link, disegnato dal server. */
 export function qr(/** @type {string} */ data, /** @type {string} */ alt, /** @type {AbortSignal} */ signal) {

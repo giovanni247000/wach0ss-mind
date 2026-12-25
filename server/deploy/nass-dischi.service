@@ -1,0 +1,29 @@
+# L'aiutante che collega e prepara i dischi per la pagina «Dischi», l'unico programma di Mind che gira come root. Lo avvia nass-dischi.socket quando il
+# server gli chiede qualcosa, e dopo un minuto di silenzio si spegne. Che cosa può fare sta in src/storage/protocol.ts.
+
+[Unit]
+Description=Mind: collega e prepara i dischi
+# Chi chiude la porta spegne anche l'aiutante.
+PartOf=nass-dischi.socket
+After=nass-dischi.socket
+
+[Service]
+ExecStart=/opt/nass/node/bin/node --disable-warning=ExperimentalWarning --max-old-space-size=64 /opt/nass/src/storage/helper.ts
+Environment=LC_ALL=C NODE_ENV=production
+UMask=0077
+RuntimeDirectory=nass-dischi
+RuntimeDirectoryMode=0700
+# Dentro c'è a che punto è un lavoro, che continua anche quando l'aiutante si spegne.
+RuntimeDirectoryPreserve=yes
+StateDirectory=nass-dischi
+StateDirectoryMode=0700
+
+# Niente PrivateMounts, PrivateTmp, PrivateNetwork, Protect… o ReadWritePaths: darebbero a questo servizio un elenco dei dischi tutto suo, e quello che
+# smonta resterebbe montato per tutti gli altri. Il programma lo controlla, e in quel caso non parte.
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+MemoryMax=256M
+TasksMax=64

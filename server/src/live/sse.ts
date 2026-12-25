@@ -41,6 +41,11 @@ export class Live {
     res.on('close', () => this.#forget(listener));
   }
 
+  /** Almeno uno di loro sta guardando. */
+  isOpen(userIds: string[]): boolean {
+    return [...this.#listeners].some((l) => userIds.includes(l.userId));
+  }
+
   #forget(l: Listener): void {
     this.#listeners.delete(l);
     if (l.timer) clearTimeout(l.timer);
@@ -72,6 +77,14 @@ export class Live {
     l.topics.clear();
     l.origins.clear();
     if (this.#every) l.timer = setTimeout(() => this.#flush(l), this.#every);
+  }
+
+  /**
+   * Il server sta per fermarsi, e il motivo si sa. `disk`: il disco con i suoi file si è staccato; `disk_error`: ha dato un errore, e va controllato. Lo dice la pagina
+   * web; l'app non lo conosce, e lo ignora.
+   */
+  leave(away: 'disk' | 'disk_error'): void {
+    for (const l of this.#listeners) l.res.write(`event: away\ndata: ${JSON.stringify({ topics: [], origin: null, away })}\n\n`);
   }
 
   /** Chiude i canali di una sessione revocata, o di tutte quelle di un utente. */

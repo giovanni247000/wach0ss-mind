@@ -9,6 +9,8 @@ const HIDDEN = 60_000;
 const RETRY = [1000, 2000, 5000, 10_000, 20_000];
 
 export class Live {
+  /** Perché il server sta per non rispondere, se lo si sa: certe volte si spegne apposta, o lo ha detto lui. @type {string | null} */
+  expected = null;
   /** @type {Set<{ topics: string[], work: () => void }>} */
   #listeners = new Set();
   #stopped = false;
@@ -27,6 +29,7 @@ export class Live {
   constructor(/** @type {(connected: boolean) => void} */ onstate) {
     this.#onstate = onstate;
     document.addEventListener('visibilitychange', this.#visibility);
+    addEventListener('online', this.#online);
     this.#visibility();
     void this.#run();
   }
@@ -38,10 +41,16 @@ export class Live {
     signal.addEventListener('abort', () => this.#listeners.delete(listener), { once: true });
   }
 
+  /** Riprova adesso: si sa già che il server è tornato. */
+  hurry() {
+    this.#wake();
+  }
+
   stop() {
     this.#stopped = true;
     clearTimeout(this.#hiding);
     document.removeEventListener('visibilitychange', this.#visibility);
+    removeEventListener('online', this.#online);
     this.#connection.abort();
     this.#wake();
   }
@@ -54,6 +63,15 @@ export class Live {
       this.#resting = true;
       this.#connection.abort();
     }, HIDDEN);
+  };
+
+  /** È tornata la rete del computer: la connessione di prima è perduta, anche se nessuno l'ha ancora detto, e non serve aspettare il prossimo tentativo. */
+  #online = () => {
+    if (this.#resting) return;
+    // I tentativi falliti senza rete non contano più: se ce n'è uno in viaggio si ricomincia subito, non dopo venti secondi.
+    this.#failures = 0;
+    this.#connection.abort();
+    this.#wake();
   };
 
   /** Aspetta, ma riparte subito se la scheda torna in vista. Senza `ms` aspetta soltanto quello. */
@@ -77,6 +95,7 @@ export class Live {
       try {
         const response = await api.stream('/live', this.#connection.signal);
         this.#failures = 0;
+        this.expected = null;
         this.#onstate(true);
         // Anche la prima volta: tra ciò che si è letto e questo momento può essere cambiato qualcosa, per esempio il proprio ruolo.
         this.#tell(null);
@@ -117,7 +136,10 @@ export class Live {
   #message(/** @type {string} */ block) {
     const data = /^data: ?(.*)$/m.exec(block)?.[1];
     if (!data) return;
+    const { topics, away } = JSON.parse(data);
+    if (away === 'disk') this.expected = 'Il disco con i file di Mind si è staccato. Quando lo ricolleghi, Mind riparte da solo.';
+    if (away === 'disk_error') this.expected = 'Il disco con i file di Mind ha dato un errore. Mind lo controlla e riparte da solo: con un disco grande ci vuole qualche minuto.';
     // Anche ciò che viene dalla propria sessione: una scheda duplicata ha la stessa, e di ciò che fa l'altra non sa nulla.
-    this.#tell(JSON.parse(data).topics);
+    this.#tell(topics);
   }
 }

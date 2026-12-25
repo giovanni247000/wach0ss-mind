@@ -1,5 +1,5 @@
 #!/bin/bash
-# Il comando `nass`. Il lavoro lo fa src/cli.ts; qui si aggiungono i permessi, la configurazione e, per `ripristina`, lo spegnimento del server.
+# Il comando `nass`. Il lavoro lo fa src/cli.ts; qui si aggiungono i permessi, la configurazione, il turno e, per `ripristina`, lo spegnimento del server.
 set -euo pipefail
 
 config=/etc/nass/nass.env
@@ -19,27 +19,48 @@ fi
 # Una voce già presente nell'ambiente vale più di quella del file.
 node+=("--env-file=$config")
 
+later() { printf '%s\n' "$*" >&2; exit 75; }
+# In quel momento il database non lo deve aprire nessuno: ciò che si scrive in quello di prima non arriva nel nuovo.
+[ ! -e /run/nass-dischi/fermo ] || later 'I file di Mind stanno passando al disco nuovo, e per qualche minuto il server è spento. Riprova tra poco.'
+
+. /opt/nass/deploy/turno.sh
+# Chi chiede soltanto come si usa un comando non deve aspettare nessuno.
+case " $* " in *' --help '* | *' -h '*) exec "${node[@]}" "$cli" "$@" ;; esac
+
 archive_id() { "${node[@]}" "$cli" stato --id 2>/dev/null || true; }
 
 # Il server si spegne, si rimette la copia e si riaccende. Con un solo argomento che non è un'opzione: tutto il resto lo spiega cli.ts.
 if [[ ${1-} == ripristina || ${1-} == restore ]] && [[ $# == 2 && $2 != -* ]]; then
-  data=$(sed -n 's/^NASS_DATA_DIR=//p' "$config")
+  take_turn ripristino || later "$BUSY Quando ha finito ripeti il comando."
+  data=$(sed -n 's/^NASS_DATA_DIR=//p' "$config" | tail -n 1)
   before=$(archive_id)
   echo 'Spengo il server.'
+  # Se il terminale è stato chiuso la frase non si può scrivere, ma il server si riaccende lo stesso.
+  trap 'echo "Riaccendo il server. Per controllare: nass stato" || true; systemctl start nass' EXIT
   systemctl stop nass
-  trap 'echo "Riaccendo il server. Per controllare: nass stato"; systemctl start nass' EXIT
 
   result=0
   # Senza id: la copia può essere di un altro archivio, e in quel caso l'id giusto diventa il suo.
   NASS_SERVER_ID='' "${node[@]}" "$cli" "$@" || result=$?
-  # Su un disco nuovo la cartella l'ha appena creata root.
-  [ ! -e "$data" ] || chown -R nass:nass "$data"
-  after=$(archive_id)
+  # Chi legge che è finito può chiudere il terminale: da qui in poi si arriva in fondo. E l'id per primo: senza, il server non parte, e ripetere il comando non serve più.
+  trap '' INT HUP TERM
+  # Node.js quei segnali li sente lo stesso: se uno lo ferma, si chiede di nuovo.
+  for _ in 1 2 3 4 5; do
+    after=$(archive_id)
+    [ -z "$after" ] && [ -e "$data/nass.db" ] || break
+  done
   if [ -n "$after" ] && [ "$after" != "$before" ]; then
-    text=$(sed "s/^NASS_SERVER_ID=.*/NASS_SERVER_ID=$after/" "$config")
-    printf '%s\n' "$text" >"$config"
+    # Un file nuovo prende il posto del vecchio: anche se manca la corrente ce n'è sempre uno intero.
+    cp -p "$config" "$config.nuovo"
+    sed "s/^NASS_SERVER_ID=.*/NASS_SERVER_ID=$after/" "$config" >"$config.nuovo"
+    sync "$config.nuovo"
+    mv "$config.nuovo" "$config"
   fi
+  # Su un disco nuovo la cartella l'ha appena creata root. Con -h, di un collegamento cambia lui e non il file a cui porta.
+  [ ! -e "$data" ] || chown -Rh nass:nass "$data"
   exit "$result"
 fi
 
+# La copia di ogni notte non aspetta: se qualcuno sta spostando i file, quando ha finito la fa ripartire lui.
+case ${1-} in copia | backup) take_turn copia || later "$BUSY La copia si può fare quando ha finito." ;; esac
 exec "${node[@]}" "$cli" "$@"

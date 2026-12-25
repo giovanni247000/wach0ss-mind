@@ -16,7 +16,8 @@ RUN chmod -R u=rwX,go=rX /opt/nass \
  && printf '#!/bin/sh\nexec node /opt/nass/src/cli.ts "$@"\n' > /usr/local/bin/nass && chmod 755 /usr/local/bin/nass \
  && install -d -o node -g node -m 700 /dati
 
-ENV NASS_DATA_DIR=/dati NODE_OPTIONS=--disable-warning=ExperimentalWarning
+# NASS_DOCKER: da qui dentro i dischi del computer non si possono gestire, e la pagina «Dischi» lo dice.
+ENV NASS_DATA_DIR=/dati NASS_DOCKER=1 NODE_OPTIONS=--disable-warning=ExperimentalWarning
 USER node
 VOLUME /dati
 EXPOSE 8443

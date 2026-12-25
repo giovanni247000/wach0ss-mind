@@ -29,7 +29,7 @@
         <li>Un <strong>Raspberry Pi 4 o 5</strong> (va bene anche il 3), un mini PC o un server, con Raspberry Pi OS, Debian o Ubuntu <strong>a 64 bit</strong>.</li>
         <li>Un <strong>disco SSD</strong> per i file. Le schede SD si consumano: usale solo per il sistema.</li>
         <li>Un secondo disco per le copie di sicurezza, se tieni ai tuoi file.</li>
-        <li>Per ogni persona un <strong>iPhone con iOS 26.1 o successivo</strong>, cioè dall'iPhone 11 in poi. L'app è solo per iPhone.</li>
+        <li>Per ogni persona un <strong>iPhone con iOS 26.1 o successivo</strong>, cioè dall'iPhone 11 in poi, oppure un <strong>computer</strong> con un browser aggiornato.</li>
       </ul>
 
       <h2>Installazione</h2>
@@ -38,36 +38,46 @@
           <h3>Copia il comando</h3>
           <p>Nel terminale del computer Linux:</p>
           <pre><code>git clone https://github.com/giovanni247000/wach0ss-mind.git &amp;&amp; sudo bash wach0ss-mind/install.sh</code></pre>
-          <p>Scarica il programma da <a href="https://github.com/giovanni247000/wach0ss-mind">GitHub</a> e lo installa, spiegando ogni passo prima di farlo. Per tenere i file su un disco esterno aggiungi in fondo <code>--dati /mnt/disco/nass</code>, con il percorso del tuo disco.</p>
+          <p>Scarica il programma da <a href="https://github.com/giovanni247000/wach0ss-mind">GitHub</a> e lo installa, spiegando ogni passo prima di farlo. I file stanno sul disco del sistema: spostarli su un disco esterno si fa dopo, <a href="#dischi">dal browser</a>.</p>
           <p>Se risponde “git: command not found”, prima installa git:</p>
           <pre><code>sudo apt update &amp;&amp; sudo apt install -y git</code></pre>
           <p>Se si interrompe, alla fine scrive il comando per ripartire. Su Debian, se manca <code>sudo</code>, la <a href="https://github.com/giovanni247000/wach0ss-mind/blob/main/docs/INSTALLAZIONE.md#installazione">guida</a> spiega come aggiungerlo.</p>
         </li>
         <li>
-          <h3>Collega l'iPhone</h3>
+          <h3>Collega l'iPhone, o il computer</h3>
           <p>Alla fine appare un codice QR. Apri Mind, tocca “Collega il mio server” e inquadralo: scegli nome, password e le prime classi. La prima persona che si collega amministra il server.</p>
+          <p>Dal computer apri nel browser l'indirizzo scritto sotto il codice, per esempio <code>https://nome-del-server.local:8443</code>. Il browser avviserà che il certificato non è conosciuto: è quello del tuo server.</p>
         </li>
         <li>
           <h3>Invita gli altri</h3>
-          <p>In Altro › Amministrazione crea le classi e manda gli inviti. Puoi farlo anche dal computer, all'indirizzo <code>https://nome-del-server.local:8443</code>. Il browser avviserà che il certificato non è conosciuto: è quello del tuo server.</p>
+          <p>In Altro › Amministrazione, o dal browser, crea le classi e manda gli inviti. Chi li riceve sceglie la propria password, dall'iPhone o dal computer.</p>
         </li>
       </ol>
+
+      <h2 id="dischi">Un disco esterno</h2>
+      <p>Collegalo al server e apri Mind dal computer: nella pagina “Dischi” lo trovi, con quello che contiene. Da lì puoi:</p>
+      <ul>
+        <li><strong>tenerci i file di Mind</strong>: li sposta il server mentre tutti continuano a usarlo, poi si ferma per qualche minuto e riparte dal disco nuovo;</li>
+        <li><strong>farci la copia di sicurezza</strong>, ogni notte, da sola;</li>
+        <li><strong>importare</strong> i file che ci sono già sopra;</li>
+        <li><strong>scollegarlo</strong> prima di staccarlo.</li>
+      </ul>
+      <p>Per preparare un disco spesso bisogna cancellarlo. Mind lo dice prima, mostra che cosa si perde e chiede la password.</p>
 
       <h2>Usarlo fuori casa</h2>
       <p>Il modo più semplice e sicuro è una rete privata come <strong>Tailscale</strong>, WireGuard o ZeroTier: non si apre nessuna porta sul router. In alternativa puoi usare un nome pubblico. <a href="https://github.com/giovanni247000/wach0ss-mind/blob/main/docs/INSTALLAZIONE.md#raggiungerlo-da-fuori-casa">La guida completa</a> spiega tutte e due le strade.</p>
 
       <h2>Copie di sicurezza</h2>
-      <p>Collega un secondo disco e scrivi:</p>
-      <pre><code>sudo nass copia /mnt/copia</code></pre>
+      <p>Un disco solo prima o poi si rompe. Collegane un secondo e nella pagina “Dischi” sceglilo per la copia: da lì in poi pensa a tutto il server, ogni notte, e avvisa se la copia manca da troppo tempo.</p>
       <p>Con <code>nass ripristina</code> si torna indietro, anche su un computer nuovo, senza ricollegare gli iPhone.</p>
 
-      <h2>Aggiornare</h2>
+      <h2 id="aggiornare">Aggiornare</h2>
       <p>Dalla cartella in cui avevi dato il primo comando:</p>
       <pre><code>git -C wach0ss-mind pull &amp;&amp; sudo bash wach0ss-mind/install.sh</code></pre>
       <p>Lo script riconosce l'installazione e lascia i dati dove sono.</p>
 
       <h2>Tutto il resto</h2>
-      <p>Come preparare un disco, rimettere una copia, spostare i file, usare Docker o risolvere un problema: è nella <a href="https://github.com/giovanni247000/wach0ss-mind/blob/main/docs/INSTALLAZIONE.md">guida all'installazione</a>.</p>
+      <p>Come rimettere una copia, usare Docker, fare le cose dal terminale o risolvere un problema: è nella <a href="https://github.com/giovanni247000/wach0ss-mind/blob/main/docs/INSTALLAZIONE.md">guida all'installazione</a>.</p>
     </main>
     <footer>Questo sito non usa cookie, statistiche né contenuti di altri siti.</footer>
   </div>

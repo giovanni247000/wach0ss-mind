@@ -1,13 +1,14 @@
-import { api } from '../api.js';
+import { api, keyring } from '../api.js';
 import { ask, once, toast, toastError } from '../dialogs.js';
 import { h, swap } from '../dom.js';
 import { choice, field, form, menu, saveBar, toggle, colorField } from '../forms.js';
 import { NOTHING, putGrant } from '../grants.js';
-import { bytes, counted, deadline } from '../format.js';
+import { bytes, counted, deadline, shortCode } from '../format.js';
 import { Edits, levelGuide, levelList } from '../levels.js';
 import { QUOTAS, fromGigabytes, on, proposeUsername, situation, toGigabytes, usernameProblem } from '../people.js';
-import { avatar, badge, byName, copyButton, empty, qr, readRights, remote, section } from '../parts.js';
+import { avatar, tile, byName, command, copyButton, empty, link, qr, readRights, remote, section } from '../parts.js';
 import { scopeNote } from '../classes.js';
+import { addressOf } from '../profile/about.js';
 
 /** @typedef {import('../parts.js').Page} Page */
 /** @typedef {import('../people.js').AdminUser} AdminUser */
@@ -18,7 +19,7 @@ const ADMIN_NOTICE = 'Chi amministra apre e modifica tutti i file, anche quelli 
 
 /** Tutti gli utenti. */
 export function users(/** @type {Page} */ page) {
-  page.heading('Utenti', { actions: [h('a', { class: 'button primary', href: '#/utenti/nuovo' }, 'Nuovo utente')] });
+  page.heading('Utenti', { actions: [h('a', { class: 'button primary', href: '#/utenti/nuovo' }, 'Nuova persona')] });
   page.body.append(remote(page, {
     topics: ['users'],
     read: (signal) => api.get('/admin/users', signal),
@@ -53,7 +54,9 @@ function quotaField({ value, onpick = () => {} }) {
     if ([select.value, amount.value].join() === initial) return value;
     if (select.value === 'none') return null;
     if (select.value !== 'other') return Number(select.value);
-    const gigabytes = /^\s*\d+([.,]\d+)?\s*$/.test(amount.value) ? Number(amount.value.replace(',', '.')) : NaN;
+    // "2.000" sono duemila: davanti a tre cifre il punto è quello delle migliaia, tranne in "0.500".
+    const text = amount.value.trim().replace(/^[1-9]\d{0,2}(\.\d{3})+(?=,|$)/, (whole) => whole.replaceAll('.', ''));
+    const gigabytes = /^\d+([.,]\d+)?$/.test(text) ? Number(text.replace(',', '.')) : NaN;
     return gigabytes > 0 ? fromGigabytes(gigabytes) : NaN;
   };
   const inner = field({ name: 'quota_bytes', label: 'Limite di spazio', input: select, hint: 'Contano i file di cui è proprietario, cestino e versioni precedenti compresi.', oninput: () => {
@@ -79,7 +82,7 @@ function quotaField({ value, onpick = () => {} }) {
 
 /** Un utente nuovo: chi è, che cosa può fare, e poi l'invito da mandargli. */
 export function newUser(/** @type {Page} */ page) {
-  page.heading('Nuovo utente', { back: ['#/utenti', 'Utenti'] });
+  page.heading('Nuova persona', { back: ['#/utenti', 'Utenti'] });
   page.body.append(remote(page, { rows: 7, read: readRights, draw: ({ users: people, classes }) => creation(page, people, classes) }).element);
 }
 
@@ -87,6 +90,8 @@ function creation(/** @type {Page} */ page, /** @type {AdminUser[]} */ people, /
   const taken = people.map((user) => user.username);
   let proposed = '';
   let done = false;
+  /** Se la risposta si perde e si riprova, il server rende la stessa persona con lo stesso invito. */
+  const keyFor = keyring();
   const name = field({
     name: 'display_name', label: 'Nome e cognome', maxlength: 60, autocomplete: 'off', check: (value) => (value.trim() ? '' : 'Scrivi come si chiama.'),
     oninput: (value) => {
@@ -122,7 +127,7 @@ function creation(/** @type {Page} */ page, /** @type {AdminUser[]} */ people, /
   });
   const role = choice({
     name: 'role', legend: 'Ruolo', value: 'member', onpick: () => arrange(),
-    options: [{ value: 'member', label: 'Usa il server', about: 'Vede e fa soltanto ciò che i permessi consentono.' }, { value: 'admin', label: 'Amministra il server', about: ADMIN_NOTICE }],
+    options: [{ value: 'member', label: 'Utente', about: 'Vede e fa soltanto ciò che i permessi consentono.' }, { value: 'admin', label: 'Amministra', about: ADMIN_NOTICE }],
   });
   const quota = quotaField({ value: null });
   const music = toggle({ name: 'music', label: 'Può ascoltare la musica', value: true });
@@ -144,10 +149,11 @@ function creation(/** @type {Page} */ page, /** @type {AdminUser[]} */ people, /
       const grants = role.value === 'admin' || mode.value === 'default' ? {}
         : mode.value === 'copy' ? { copy_grants_from: source.value }
           : { grants: [...picked].filter(([, grant]) => grant.view).map(([class_id, grant]) => ({ class_id, ...grant })) };
-      const { user, invite } = await api.post('/admin/users', {
+      const body = {
         username: username.value.trim().toLowerCase(), display_name: name.value.trim(), role: role.value, quota_bytes: quota.read(),
         can: { music: music.value, shared_playlists: playlists.value }, ...grants,
-      });
+      };
+      const { user, invite } = await api.post('/admin/users', body, { key: keyFor(body) });
       done = true;
       if (invite) page.context.invites.set(user.id, invite);
       location.hash = `#/utenti/${user.id}`;
@@ -158,7 +164,7 @@ function creation(/** @type {Page} */ page, /** @type {AdminUser[]} */ people, /
 /** Le righe delle classi, divise per area, con il permesso di partenza. */
 const classRows = (/** @type {AdminClass[]} */ classes, /** @type {string} */ who, /** @type {(klass: AdminClass) => Grant} */ grantIn) =>
   ['files', 'calendar'].flatMap((area) => classes.filter((klass) => klass.area === area)).map((klass) => ({
-    key: klass.id, lead: badge(klass), name: klass.name, note: `${klass.area === 'files' ? 'File' : 'Calendario'} · ${scopeNote(klass)}`, who, klass, grant: grantIn(klass),
+    key: klass.id, lead: tile(klass), name: klass.name, note: `${klass.area === 'files' ? 'File' : 'Calendario'} · ${scopeNote(klass)}`, who, klass, grant: grantIn(klass),
   }));
 
 /** Una persona: chi è, che cosa può fare, come entra, e come si toglie. */
@@ -218,7 +224,7 @@ function profile(/** @type {Page} */ page, /** @type {AdminUser} */ saved, /** @
 
   const role = choice({
     name: 'role', legend: 'Ruolo', value: saved.role, onpick: (value) => set({ role: /** @type {'admin' | 'member'} */ (value) }),
-    options: [{ value: 'member', label: 'Usa il server', about: 'Vede e fa soltanto ciò che i permessi consentono.' }, { value: 'admin', label: 'Amministra il server', about: ADMIN_NOTICE }],
+    options: [{ value: 'member', label: 'Utente', about: 'Vede e fa soltanto ciò che i permessi consentono.' }, { value: 'admin', label: 'Amministra', about: ADMIN_NOTICE }],
   });
   const music = toggle({ name: 'music', label: 'Può ascoltare la musica', value: draft.music, onpick: (value) => set({ music: value }) });
   const playlists = toggle({ name: 'shared_playlists', label: 'Può condividere playlist', value: draft.shared_playlists, onpick: (value) => set({ shared_playlists: value }) });
@@ -242,7 +248,7 @@ function profile(/** @type {Page} */ page, /** @type {AdminUser} */ saved, /** @
     const change = draft.role !== saved.role;
     warning.hidden = !change;
     warning.textContent = !change ? '' : admin ? `Appena salvi, ${saved.display_name} vedrà tutti i file, compresi quelli privati di ciascuno.`
-      : isMe ? 'Appena salvi non potrai più entrare in questo pannello.' : `Appena salvi, per ${saved.display_name} varranno i permessi qui sotto.`;
+      : isMe ? 'Appena salvi non potrai più aprire l\'amministrazione.' : `Appena salvi, per ${saved.display_name} varranno i permessi qui sotto.`;
     bar.update();
   }
 
@@ -253,7 +259,10 @@ function profile(/** @type {Page} */ page, /** @type {AdminUser} */ saved, /** @
       // Prima i permessi: chi smette di amministrare non deve avere, neanche per un attimo, quelli vecchi.
       if (draft.role === 'member') await edits.save(({ classId, grant }) => putGrant(saved.grants, 'class_id', classId, grant));
       const changes = patch();
-      if (Object.keys(changes).length) Object.assign(saved, await api.patch(`/admin/users/${saved.id}`, changes));
+      if (Object.keys(changes).length) {
+        const now = await api.patch(`/admin/users/${saved.id}`, changes);
+        Object.assign(saved, Object.fromEntries(Object.keys(changes).map((name) => [name, now[name]])));
+      }
       toast('Salvato');
       if (isMe) void page.context.refresh();
     },
@@ -271,13 +280,19 @@ function profile(/** @type {Page} */ page, /** @type {AdminUser} */ saved, /** @
 function invitation(/** @type {Page} */ page, /** @type {AdminUser} */ person) {
   const invite = page.context.invites.get(person.id);
   if (!invite || !person.active || person.invite_expires_at !== invite.expires_at) return null;
+  const { server } = page.context;
   const message = h('textarea', { readOnly: true, rows: 7, id: 'c-messaggio', value: invite.message });
   return section(`Invito per ${person.display_name}`, `Scade ${on(deadline(invite.expires_at))} e vale una volta sola. Lo vedi solo adesso: se si perde ne prepari un altro.`,
-    h('div', { class: 'connect' }, qr(invite.link, `Codice QR dell'invito per ${person.display_name}`, page.signal), h('div', {},
+    h('div', { class: 'group' }, h('h3', {}, 'Dall\'iPhone'), h('div', { class: 'connect' }, h('div', {}, qr(invite.link, `Codice QR dell'invito per ${person.display_name}`, page.signal)), h('div', {},
       h('ol', { class: 'steps' }, h('li', {}, `${person.display_name} installa Wach0ss - Mind dall'App Store.`), h('li', {}, `Tocca “Ho un invito” e inquadra questo codice, oppure ${invite.web_link ? 'apre il link del messaggio' : 'copia il messaggio e tocca “Incolla”'}.`), h('li', {}, 'Sceglie la password.')),
-      h('p', { class: 'hint' }, 'Codice'), h('strong', { class: 'code' }, invite.code), copyButton('Copia il codice', invite.code, 'quiet'))),
+      h('p', { class: 'hint' }, 'Codice'), h('strong', { class: 'code' }, invite.code), copyButton('Copia il codice', invite.code, 'quiet')))),
     h('div', { class: 'field' }, h('label', { for: 'c-messaggio' }, 'Messaggio da mandare'), message, h('p', { class: 'hint' }, `Chi lo apre entra come ${person.display_name}: mandalo solo alla persona giusta.`)),
-    h('div', { class: 'actions' }, copyButton('Copia il messaggio', invite.message, 'primary'), copyButton('Copia solo il link', invite.web_link ?? invite.link)));
+    h('div', { class: 'actions' }, copyButton('Copia il messaggio', invite.message, 'primary'), copyButton('Copia solo il link', invite.web_link ?? invite.link)),
+    h('div', { class: 'group invite-computer' }, h('h3', {}, 'Da un computer'),
+      h('p', {}, `${person.display_name} apre questo indirizzo nel browser e sceglie la password.${server.addresses.remote ? '' : ' Funziona solo nella rete del server.'}`),
+      command(`${addressOf(server)}/#/invito/${invite.code}`),
+      server.fingerprint && h('p', { class: 'hint' }, 'La prima volta il browser può avvisare che la connessione non è privata: il certificato l\'ha fatto questo server, e il browser non lo conosce. È quello giusto se l\'impronta SHA-256 del certificato comincia con ',
+        h('strong', {}, shortCode(server.fingerprint)), ': manda anche questo codice.')));
 }
 
 /** Come entra: inviti, dispositivi, sospensione. */
@@ -297,7 +312,7 @@ function access(/** @type {Page} */ page, /** @type {AdminUser} */ person, /** @
       ? `Serve se ${person.display_name} ha dimenticato la password. Quella attuale vale finché l'invito non viene accettato; poi vale quella nuova, e i suoi dispositivi dovranno accedere di nuovo.`
       : 'L\'invito precedente, se c\'è, smette di valere.')],
     run: async () => page.context.invites.set(person.id, await api.post(`/admin/users/${person.id}/invite`)),
-  }, 'Invito pronto')) && scrollTo({ top: 0 });
+  }, 'Invito pronto')) && page.top();
   const signOut = () => act({
     title: 'Scollegare tutti i dispositivi?', confirm: 'Scollega',
     body: [h('p', {}, `${person.display_name} dovrà accedere di nuovo con la password, su ogni dispositivo.`)],
@@ -328,7 +343,7 @@ function access(/** @type {Page} */ page, /** @type {AdminUser} */ person, /** @
 /** Eliminare una persona: che cosa passa a qualcun altro e che cosa sparisce, detto prima. */
 function removal(/** @type {Page} */ page, /** @type {AdminUser} */ person, /** @type {AdminUser[]} */ people) {
   const me = page.context.me;
-  if (person.id === me.id) return section('Elimina', null, h('p', {}, 'Il tuo account si elimina dall\'app, in Altro > Profilo.'));
+  if (person.id === me.id) return section('Elimina', null, h('p', {}, 'Il tuo account si elimina dal ', link('#/profilo', 'tuo profilo'), '.'));
   const heirs = people.filter((other) => other.active && other.id !== person.id).sort((a, b) => Number(b.id === me.id) - Number(a.id === me.id));
   const start = async () => {
     const heir = field({ name: 'transfer_to', label: 'A chi passano le cose condivise', input: menu({ options: heirs.map((other) => [other.id, other.id === me.id ? `${other.display_name} (tu)` : other.display_name]) }), oninput: () => explainTo() });

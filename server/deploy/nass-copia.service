@@ -1,13 +1,19 @@
-# La copia di sicurezza su un secondo disco, avviata ogni notte da nass-copia.timer. La imposta: install.sh --copia /mnt/copia
+# La copia di sicurezza su un secondo disco, avviata ogni notte da nass-copia.timer, e appena il disco torna da nass-copia-ritorno.service.
+# Il disco si sceglie nella pagina «Dischi», oppure con: install.sh --copia /mnt/copia
 # Per vedere com'è andata: systemctl status nass-copia
 
 [Unit]
 Description=Copia di sicurezza di Mind
+# Quale disco collegare, e aspettare, sta in nass-copia.service.d/50-dischi.conf.
 
 [Service]
 Type=oneshot
 EnvironmentFile=/etc/nass/nass.env
+# Il disco delle copie può essere lì senza che il sistema lo trovi.
+ExecStartPre=-+/opt/nass/deploy/ritorno.sh prima
 ExecStart=/usr/local/bin/nass copia ${NASS_COPIA}
+# Qualcun altro sta lavorando sugli stessi file: non è un guasto. Chi li sposta su un altro disco, quando ha finito, fa partire lui la copia.
+SuccessExitStatus=75
 # Non deve rallentare nessuno.
 Nice=10
 IOSchedulingClass=idle

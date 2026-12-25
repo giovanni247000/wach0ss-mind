@@ -1,0 +1,155 @@
+/* Un appuntamento: il dettaglio, il modulo, le domande, gli inviti. */
+
+/* Il dettaglio: accanto a ciò che si è premuto, o in una finestra. La testata resta, il resto scorre. */
+.event-panel { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; column-gap: .5rem; overflow: hidden; }
+.event-panel {
+  position: fixed; left: var(--x); top: var(--y); z-index: 5; width: 23.5rem; max-height: calc(100dvh - 1.5rem); padding: .75rem 1.25rem 0;
+  border: 1px solid var(--line); border-radius: .9rem; background: var(--page); box-shadow: 0 .75rem 2.5rem rgb(0 0 0 / .2);
+}
+.event-panel:focus { outline: 0; }
+.event-panel > h2, .event-window > h2 { align-self: center; color: var(--soft); font-size: .9375rem; font-weight: 500; }
+/* In colonna, non a griglia: Safari fa una finestra a griglia alta quanto lo schermo, anche se dentro c'è poco. */
+.event-window[open] { display: flex; flex-direction: column; padding: 1rem 1.25rem 0; overflow: hidden; }
+.event-window > h2 { align-self: start; line-height: 2.5rem; }
+.event-window > .event-tools { align-self: end; margin-top: -2.5rem; }
+.event-window > .event-body { margin-top: 0; }
+.event-tools { display: flex; align-items: center; margin-right: -.6rem; }
+.event-body { grid-column: 1 / -1; margin: 0 -1.25rem; padding: .5rem 1.25rem 1.25rem; overflow-y: auto; overflow-wrap: anywhere; }
+.event-body > * + * { margin-top: .85rem; }
+.event-body h3 { margin-bottom: .35rem; }
+.event-body > .event-name { margin-bottom: 0; font-size: 1.25rem; line-height: 1.3; }
+.event-refused { color: var(--soft); text-decoration: line-through; }
+.event-class { display: flex; align-items: center; gap: .6rem; }
+.event-class .tile { width: 1.5rem; height: 1.5rem; border-radius: .45rem; }
+.event-row { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr); gap: .6rem; }
+.event-row > svg { width: 1.25rem; height: 1.25rem; margin: .125rem auto 0; color: var(--soft); }
+.event-when { font-weight: 550; }
+.event-unbroken { white-space: nowrap; }
+.event-notes { white-space: pre-wrap; }
+.event-people { display: grid; gap: .5rem; }
+.event-people + .hint { margin-top: .5rem; }
+.event-person { display: flex; align-items: center; gap: .65rem; }
+.event-person-name { flex: 1; min-width: 0; }
+.event-person-name .hint { display: block; line-height: 1.35; }
+.event-yes, .event-maybe { flex: none; display: grid; place-items: center; width: 1.5rem; color: var(--soft); font-weight: 600; }
+.event-yes { color: var(--accent); }
+.event-yes svg, .event-maybe svg { width: 1.15rem; height: 1.15rem; }
+.event-actions { display: flex; flex-direction: column; align-items: flex-start; padding-top: .6rem; border-top: 1px solid var(--line); }
+.event-actions > button { margin-left: -.45rem; }
+.event-remove { color: var(--danger); }
+
+/* La risposta a un invito */
+.event-answers { display: flex; gap: .5rem; }
+.event-answers > button { flex: 1; gap: .3rem; min-width: 0; padding: .3rem .4rem; }
+.event-invites .event-answers { gap: .35rem; font-size: .875rem; }
+.event-invites .event-answers > button { padding: .3rem .2rem; }
+.event-answers svg { width: 1.1rem; height: 1.1rem; margin-left: -.2rem; }
+.event-answers > [aria-pressed=true] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--page)); color: var(--accent); font-weight: 600; }
+.event-answers + .hint { margin-top: .4rem; }
+
+/* Gli inviti da vedere */
+.event-invite { padding: .75rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--page); }
+/* Si preme tutta la parte sopra i pulsanti, fino ai bordi: il dettaglio si apre accanto, e non la copre. */
+.event-invite-about { display: flex; justify-content: flex-start; align-items: flex-start; gap: .65rem; width: calc(100% + 1.5rem); min-height: 0; margin: -.75rem -.75rem 0; padding: .75rem; border: 0; border-radius: .75rem; background: none; font-weight: 400; text-align: left; }
+.event-invite-about:hover { background: none; }
+.event-invite-about:focus-visible { outline-offset: -3px; }
+.event-invite-about:hover .event-invite-title { text-decoration: underline; }
+.event-invite-about > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.event-invite-about .hint { display: block; line-height: 1.4; }
+.event-invite-title { display: -webkit-box; overflow: hidden; font-weight: 600; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.event-invite + .quiet { margin-top: .25rem; }
+/* Con tanti inviti scorrono loro: "Chiudi" resta in vista. */
+.event-inbox { display: grid; gap: .75rem; max-height: max(12rem, 100dvh - 17rem); margin-right: -.75rem; padding-right: .75rem; overflow-y: auto; }
+.event-invite-line { gap: .6rem; width: 100%; padding: .4rem .75rem; border-color: var(--line); text-align: left; }
+.event-invite-line > span { flex: 1; min-width: 0; }
+.event-invite-line svg { width: 1.25rem; height: 1.25rem; color: var(--accent); }
+
+/* Le domande */
+.event-question { width: min(26rem, calc(100vw - 2rem)); }
+.event-choices { display: grid; gap: .6rem; }
+.event-question > .event-choices { margin-top: 1.25rem; }
+
+/* Il modulo: scorre tra il titolo e i pulsanti, che restano */
+.event-editor { width: min(60rem, calc(100vw - 2rem)); padding: 0; overflow: hidden; }
+.event-editor[open] { display: flex; flex-direction: column; }
+.event-editor > h2 { padding: 1.25rem 1.5rem .75rem; }
+.event-editor > .event-form { margin-top: 0; }
+.event-form { flex: 1 1 auto; min-height: 0; padding: 0 1.5rem; overflow-y: auto; scroll-padding: 1rem 0 6rem; }
+.event-form:focus, .event-warning:focus { outline: 0; }
+.event-warning { margin-top: 1rem; }
+.event-warning > .notice { margin: 0; }
+/* Due colonne, ognuna con la sua altezza: titolo, luogo, classe e invitati; quando, ripetizione, promemoria e note. L'ordine con la tastiera è quello delle righe. */
+.event-fields { display: grid; grid-template: auto 1fr auto / repeat(2, minmax(0, 1fr)); gap: 1.25rem 2.5rem; padding: .25rem 0 1.5rem; }
+.event-column { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; align-content: start; }
+.event-column:nth-child(2) { grid-area: 1 / 2 / span 2; }
+.event-people-field { grid-area: 2 / 1 / span 2; }
+.event-fields > .field:last-child { grid-area: 3 / 2; }
+.event-foot { position: sticky; bottom: 0; z-index: 1; margin: 0 -1.5rem; padding: 1rem 1.5rem 1.25rem; border-top: 1px solid var(--line); background: var(--page); }
+.event-foot > .problem { margin-bottom: .75rem; }
+.event-fields textarea { min-height: 6.5rem; max-height: 20rem; field-sizing: content; }
+.event-fields h3 { margin-bottom: .35rem; }
+
+.event-edge { display: grid; grid-template-columns: 5.25rem minmax(0, 1fr) 7.25rem; gap: .5rem; align-items: center; margin-top: .5rem; }
+.event-edge:has(> [hidden]) { grid-template-columns: 5.25rem minmax(0, 1fr); }
+.event-edge > p { font-weight: 600; line-height: 1.2; }
+.event-edge .hint { display: block; font-size: .875rem; font-weight: 400; }
+.event-times > .hint, .event-times > .problem { margin: .5rem 0 0 5.75rem; }
+.event-zone-button { margin: .35rem 0 0 5rem; text-align: left; }
+.event-repeat > * + * { margin-top: .75rem; }
+.event-custom { display: grid; gap: .75rem; padding: .75rem; border-radius: .6rem; background: var(--side); }
+.event-every, .event-finish, .event-count { display: flex; align-items: center; gap: .6rem; }
+.event-every input, .event-count input { flex: none; width: 5rem; }
+.event-finish > * { flex: 1; min-width: 0; }
+.event-circles { display: flex; justify-content: space-between; max-width: 20rem; }
+.event-circle { position: relative; display: grid; place-items: center; width: 2.4rem; height: 2.4rem; border: 1px solid var(--edge); border-radius: 50%; background: var(--page); font-weight: 500; cursor: pointer; }
+.event-circle:has(:checked) { border-color: var(--accent); background: var(--accent); color: var(--on); }
+.event-circle:has(:focus-visible) { outline: 3px solid var(--accent); outline-offset: 2px; }
+.event-circle input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; }
+.event-reminders > li { display: flex; align-items: center; justify-content: space-between; min-height: 2.5rem; }
+.event-reminders + .quiet { margin-left: -.7rem; }
+
+.event-guest-count { color: var(--soft); font-weight: 400; }
+.event-guests { max-height: 15rem; overflow-y: auto; }
+.event-people-field > .search { margin-bottom: .5rem; }
+.event-guest { display: flex; align-items: center; gap: .65rem; min-height: 2.75rem; padding: .25rem .5rem; border-radius: .6rem; cursor: pointer; }
+.event-guest:hover { background: var(--side); }
+.event-guest:has(:disabled) { opacity: .5; cursor: default; }
+.event-guest input { margin: 0; }
+.event-guest .avatar { width: 1.9rem; height: 1.9rem; font-size: .75rem; }
+.event-guest .event-person-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* La scelta del fuso */
+.event-zones { height: min(24rem, 50dvh); margin-top: .75rem; overflow-y: auto; }
+.event-zone { gap: .75rem; width: 100%; min-height: 3.25rem; padding: .35rem .6rem; border: 0; font-weight: 400; text-align: left; }
+.event-zone:focus-visible { outline-offset: -3px; }
+.event-zone[aria-current] { background: color-mix(in srgb, var(--accent) 12%, var(--page)); }
+.event-zone-city { flex: 1; min-width: 0; line-height: 1.3; }
+.event-zone-city .hint { display: block; font-size: .875rem; }
+.event-zone-gmt { color: var(--soft); font-variant-numeric: tabular-nums; }
+.event-zone svg { width: 1.25rem; height: 1.25rem; color: var(--accent); }
+
+@media (max-width: 56rem) {
+  .event-fields { display: block; }
+  .event-fields > * + * { margin-top: 1.25rem; }
+  /* Un modulo lungo su un telefono è una pagina, non una finestra. */
+  .event-editor { width: 100vw; max-width: none; height: 100dvh; max-height: none; border: 0; border-radius: 0; }
+  .event-editor > h2 { padding: 1rem 1rem .75rem; }
+  .event-form { padding: 0 1rem; }
+  .event-foot { margin: 0 -1rem; padding: .75rem 1rem calc(.75rem + env(safe-area-inset-bottom)); }
+  .event-foot button { flex: 1; }
+  .event-edge { grid-template-columns: 4.25rem minmax(0, 1fr) 6.25rem; }
+  .event-edge:has(> [hidden]) { grid-template-columns: 4.25rem minmax(0, 1fr); }
+  .event-edge input { padding: .4rem .5rem; }
+  .event-times > .hint, .event-times > .problem { margin-left: 4.75rem; }
+  .event-zone-button { margin-left: 4rem; }
+}
+@media (pointer: coarse) {
+  .event-circle { width: 2.75rem; height: 2.75rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .event-panel { animation: event-appear .12s ease-out; }
+  @keyframes event-appear { from { opacity: 0; transform: translateY(.25rem); } }
+}
+@media (forced-colors: active) {
+  .event-circle:has(:checked), .event-answers > [aria-pressed=true], .event-zone[aria-current] { outline: 2px solid Highlight; }
+}

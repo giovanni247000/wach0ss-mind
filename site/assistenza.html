@@ -26,6 +26,15 @@
 
       <h2>Collegarsi</h2>
       <details>
+        <summary>Come lo uso dal computer?</summary>
+        <p>Apri nel browser l'indirizzo del server, per esempio <code>https://nome-del-server.local:8443</code>, ed entra con lo stesso nome utente e la stessa password dell'app. Se non lo sai, chiedilo a chi gestisce il server: è scritto in Panoramica, sotto “Collega un iPhone”.</p>
+      </details>
+      <details>
+        <summary>Il browser dice che la connessione non è privata</summary>
+        <p>La prima volta è normale: il certificato l'ha fatto il tuo server, e il browser non lo conosce. La connessione è cifrata lo stesso. Per averne la certezza confronta l'impronta SHA-256 del certificato, che il browser mostra tra i dettagli, con quella che <code>sudo nass impronta</code> scrive sul server.</p>
+        <p>Poi scegli di continuare: in Chrome ed Edge “Avanzate” e “Procedi”, in Safari “Mostra dettagli” e “visita questo sito web”, in Firefox “Avanzate” e “Accetta il rischio e continua”.</p>
+      </details>
+      <details>
         <summary>L'app dice “Non raggiungibile”</summary>
         <ul>
           <li>L'iPhone è nella stessa rete Wi-Fi del server? Da fuori casa serve un accesso esterno, che imposta chi gestisce il server.</li>
@@ -64,6 +73,24 @@
         <p>In Mind, con le classi automatiche della cartella in cui li hai messi. Se la cartella non ne ha, li trovi in “Da classificare”.</p>
       </details>
 
+      <h2>Dischi</h2>
+      <details>
+        <summary>Ho collegato un disco e non lo vedo</summary>
+        <ul>
+          <li>I dischi li vede solo chi amministra, dal computer, nella pagina “Dischi”.</li>
+          <li>Se lì non compare, prova un'altra porta o un altro cavo. Un disco USB senza il suo alimentatore può chiedere più corrente di quella che dà un Raspberry Pi: con l'alimentatore ufficiale, o con un hub alimentato, si risolve.</li>
+          <li>Se la pagina “Dischi” non c'è, il server ha una versione vecchia: <a href="server.html#aggiornare">aggiornalo</a>.</li>
+        </ul>
+      </details>
+      <details>
+        <summary>Ho staccato il disco dei file senza scollegarlo</summary>
+        <p>Rimettilo. Senza il suo disco Mind si ferma, e non scrive niente altrove; quando il disco torna riparte da solo, di solito in meno di un minuto. Si può perdere soltanto ciò che stava arrivando in quel momento.</p>
+      </details>
+      <details>
+        <summary>Posso staccare un disco quando voglio?</summary>
+        <p>Prima premi “Scollega” nella pagina “Dischi” e aspetta che dica che si può staccare. Quello che contiene i file di Mind non si scollega: per toglierlo, prima sposta i file su un altro disco dalla stessa pagina.</p>
+      </details>
+
       <h2>Contenuti e persone</h2>
       <details>
         <summary>Ho trovato qualcosa che non dovrebbe esserci</summary>
@@ -71,11 +98,11 @@
       </details>
       <details>
         <summary>Come elimino il mio account?</summary>
-        <p>In Altro tocca il tuo nome, in cima, poi “Elimina account”. Che cosa sparisce subito e che cosa resta nelle copie lo spiega la pagina <a href="privacy.html#eliminare">Privacy</a>.</p>
+        <p>In Altro, o in basso a sinistra se sei al computer, scegli il tuo nome, poi “Elimina account”. Che cosa sparisce subito e che cosa resta nelle copie lo spiega la pagina <a href="privacy.html#eliminare">Privacy</a>.</p>
       </details>
 
       <h2>Che cosa non fa</h2>
-      <p>Notifiche push (gli inviti arrivano quando l'app si aggiorna), sincronizzazione con il Calendario dell'iPhone, CarPlay, Apple Watch e un'interfaccia pensata per iPad.</p>
+      <p>Notifiche push (gli inviti arrivano quando l'app si aggiorna), sincronizzazione con il Calendario dell'iPhone, CarPlay e Apple Watch. Su iPad, Mac, Windows e Android non c'è un'app: Mind si usa nel browser.</p>
 
       <h2>Scrivici</h2>
       <p>Racconta che cosa stavi facendo e quale messaggio hai visto. Non mandare password, codici di invito né il codice QR del tuo server.</p>

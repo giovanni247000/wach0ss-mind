@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { isPrivate } from './access/grants.ts';
-import { asOwner, DAMAGED, lostObjects, objectNames, objectPath, peek, sizeOf, type Progress } from './backup.ts';
+import { Hold } from './anchor.ts';
+import { asOwner, DAMAGED, digestOf, lostObjects, objectNames, objectPath, peek, Refusal, sizeOf, type Progress } from './backup.ts';
 import { isId } from './core/ids.ts';
 import { typeOf } from './media/kinds.ts';
 
@@ -36,6 +36,23 @@ export interface Findings {
 
 /** `full`: rilegge ogni contenuto e ne ricalcola l'impronta. Senza, si guarda solo che ci sia e che la dimensione sia giusta. */
 export async function inspect(dataDir: string, full: boolean, progress: Progress = () => {}): Promise<Findings> {
+  const hold = new Hold();
+  hold.add(realpathSync(dataDir), () => new Refusal(`Il disco di ${dataDir} si è staccato. Ricollegalo e ripeti il comando.`));
+  try {
+    return await compare(dataDir, full, (...numbers) => {
+      hold.check();
+      progress(...numbers);
+    }, () => hold.doubt());
+  } catch (error) {
+    if (!(error instanceof Refusal)) await hold.doubt();
+    throw error;
+  } finally {
+    hold.close();
+  }
+}
+
+/** `doubt`: qualcosa non si legge, e prima di crederci si guarda se il disco c'è ancora. */
+async function compare(dataDir: string, full: boolean, progress: Progress, doubt: () => Promise<void>): Promise<Findings> {
   const look = <T>(read: (db: DatabaseSync) => T): T => asOwner(dataDir, () => peek(join(dataDir, 'nass.db'), read));
   const { database, items } = look((db) => ({
     database: [
@@ -56,6 +73,8 @@ export async function inspect(dataDir: string, full: boolean, progress: Progress
     else if (full && (await digestOf(at)) !== sha256) suspects.push({ object, why: 'content' });
     progress(++files, items.length, (bytes += size), total);
   }
+
+  if (suspects.length) await doubt();
 
   const wanted = new Set(items.map((item) => item.object));
   // Intanto il server lavora: prima di dire che qualcosa non va si guarda com'è adesso.
@@ -90,16 +109,4 @@ async function describe(paths: string[]): Promise<Orphan[]> {
     if (info) found.push({ path, size: info.size, modifiedAt: info.mtimeMs, mime: (await typeOf(path, '', null)).mime });
   }
   return found;
-}
-
-async function digestOf(path: string): Promise<string | null> {
-  const digest = createHash('sha256');
-  try {
-    for await (const chunk of createReadStream(path, { highWaterMark: 1 << 20 })) digest.update(chunk);
-  } catch (error) {
-    // Un settore del disco che non si legge più, o un file eliminato proprio adesso.
-    if (!['EIO', 'ENOENT'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
-    return null;
-  }
-  return digest.digest('hex');
 }

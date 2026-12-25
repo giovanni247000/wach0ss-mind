@@ -48,8 +48,8 @@ export function situation(/** @type {AdminUser} */ user, /** @type {number} */ n
   if (!user.has_password) return { text: invited ? `Invito in attesa, scade ${on(deadline(/** @type {number} */ (user.invite_expires_at), now))}` : 'Invito scaduto', calm: false };
   if (invited) return { text: 'Nuovo invito in attesa', calm: false };
   if (user.last_seen_at === null) return { text: 'Nessun accesso finora', calm: true };
-  if (now - user.last_seen_at < 10 * 60_000) return { text: 'Attivo ora', calm: true };
-  return { text: `Ultimo accesso ${on(when(user.last_seen_at, now))}`, calm: true };
+  if (now - user.last_seen_at < 10 * 60_000) return { text: 'In linea ora', calm: true };
+  return { text: `Ultima attività ${on(when(user.last_seen_at, now))}`, calm: true };
 }
 
 /** "il 12 dicembre", ma "ieri alle 9". */

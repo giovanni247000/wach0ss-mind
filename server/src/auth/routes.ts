@@ -12,51 +12,11 @@ import type { Req, Router } from '../core/router.ts';
 import { bool, color, id, object, oneOf, optional, str, type Check } from '../core/validate.ts';
 import { resetSync } from '../files/changes.ts';
 import { addresses } from '../net/links.ts';
+import { brakeOf, confirm, wrongPassword } from './confirm.ts';
 import { findInvite, type Invited } from './invites.ts';
 import { hashPassword, verifyPassword } from './passwords.ts';
-import { network, RateLimit } from './ratelimit.ts';
-import { createSession, revokeSessions, type Device } from './sessions.ts';
+import { createSession, noteAccess, revokeSessions, type Device } from './sessions.ts';
 import { codeHash, needsSetup } from './setup.ts';
-
-// ---------------------------------------------------------------- Freno ai tentativi
-
-const PER_PERSON = 5;
-const PER_NETWORK = 30;
-
-/** Conta ogni tentativo prima di verificarlo, per persona e rete e per sola rete. Le rotte normali di una sessione aperta non passano di qui. */
-class Brake {
-  #person: RateLimit;
-  #network: RateLimit;
-
-  constructor(now: () => number) {
-    this.#person = new RateLimit(PER_PERSON, now);
-    this.#network = new RateLimit(PER_NETWORK, now);
-  }
-
-  /**
-   * `who` è il nome utente, o null per i codici, che non dicono di chi sono. `verify` dice se il tentativo è riuscito;
-   * se si interrompe (troppe password insieme da calcolare) non è stato un tentativo.
-   */
-  async attempt(ip: string, who: string | null, verify: () => boolean | Promise<boolean>): Promise<boolean> {
-    const net = network(ip);
-    const person = `${who ?? ''}|${net}`;
-    this.#network.take(net);
-    let passed: boolean | null = null;
-    try {
-      this.#person.take(person);
-      try {
-        passed = await verify();
-      } finally {
-        // Chi entra dimentica i propri errori. Con un codice giusto no: chi ne ha uno potrebbe usarlo per continuare a provarne altri.
-        if (passed && who !== null) this.#person.reset(person);
-        else if (passed !== false) this.#person.giveBack(person);
-      }
-    } finally {
-      if (passed !== false) this.#network.giveBack(net);
-    }
-    return passed;
-  }
-}
 
 // ---------------------------------------------------------------- Controlli sui dati in arrivo
 
@@ -85,7 +45,6 @@ interface AuthResponse {
 }
 
 const wrongLogin = (): ApiError => new ApiError('invalid_credentials', 'Il nome utente o la password non sono corretti.');
-const wrongPassword = (): ApiError => new ApiError('invalid_credentials', 'La password attuale non è corretta.');
 const wrongInvite = (): ApiError => new ApiError('invalid_code', 'Questo invito non è valido o è scaduto. Chiedine uno nuovo a chi gestisce il server.');
 const wrongSetupCode = (): ApiError =>
   new ApiError('invalid_code', 'Il codice di configurazione non è corretto. Lo trovi nel terminale del server, oppure con il comando "nass codice".');
@@ -94,8 +53,9 @@ const setupDone = (): ApiError => new ApiError('setup_done', 'Questo server è g
 /** Apre la sessione di chi ha appena dimostrato di essere lui. */
 function enter(ctx: Ctx, req: Req, userId: string, device: Device, action: Action): AuthResponse {
   const session = createSession(ctx, userId, device, req.ip);
-  ctx.db.run('UPDATE users SET last_seen_at = ? WHERE id = ?', ctx.now(), userId);
+  ctx.db.afterCommit(() => noteAccess(ctx, userId));
   record(ctx, userId, action, null, { device: device.name, ip: req.ip });
+  tell(ctx, session.session_id, ['me'], [userId]);
   return { ...session, user: userJson(ctx.db.get('SELECT * FROM users WHERE id = ?', userId)!) };
 }
 
@@ -150,17 +110,10 @@ function heirOf(ctx: Ctx, req: Req, leaving: Role, others: Other[], chosen: stri
 
 export function register(router: Router, ctx: Ctx): void {
   const { db } = ctx;
-  const brake = new Brake(ctx.now);
+  const brake = brakeOf(ctx);
 
   const requireSetup = (): void => {
     if (needsSetup(ctx)) throw new ApiError('setup_required', 'Questo server è ancora da configurare.');
-  };
-
-  /** Verifica la password di chi ha già una sessione. Restituisce l'hash controllato: chi scrive si accerta che intanto non sia cambiato. */
-  const confirm = async (req: Req, password: string): Promise<string> => {
-    const stored = signedIn(ctx, req).password_hash;
-    if (!(await brake.attempt(req.ip, req.user.username, () => verifyPassword(password, stored)))) throw wrongPassword();
-    return stored!;
   };
 
   const invitedWith = async (req: Req, typedCode: string): Promise<Invited> => {
@@ -256,7 +209,7 @@ export function register(router: Router, ctx: Ctx): void {
 
   router.post('/me/password', 'user', async (req) => {
     const body = await req.body(object({ current_password: typed, new_password: newPassword }));
-    const stored = await confirm(req, body.current_password);
+    const stored = await confirm(ctx, req, body.current_password);
     const hash = await hashPassword(body.new_password);
     db.tx(() => {
       if (signedIn(ctx, req).password_hash !== stored) throw wrongPassword();
@@ -282,11 +235,14 @@ export function register(router: Router, ctx: Ctx): void {
     const sessionId = req.params['id']!;
     if (!db.get('SELECT 1 FROM sessions WHERE id = ? AND user_id = ?', sessionId, req.user.id)) throw notFound('Dispositivo');
     revokeSessions(ctx, { sessionId });
+    tell(ctx, req.session.id, ['me'], [req.user.id]);
+    // Se sul disco non si può scrivere (`Db.shelter`) è chiusa solo finché il server resta acceso. Di solito è un telefono perso: chi lo ha chiuso deve saperlo.
+    if (db.get('SELECT 1 FROM main.sessions WHERE id = ?', sessionId)) db.run('DELETE FROM main.sessions WHERE id = ?', sessionId);
   });
 
   router.delete('/me', 'user', async (req) => {
     const body = await req.body(FAREWELL);
-    const stored = await confirm(req, body.password);
+    const stored = await confirm(ctx, req, body.password);
     db.tx(() => {
       const me = signedIn(ctx, req);
       if (me.password_hash !== stored) throw wrongPassword();

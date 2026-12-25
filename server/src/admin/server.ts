@@ -6,12 +6,13 @@ import { newSetupCode } from '../auth/setup.ts';
 import type { Ctx } from '../core/context.ts';
 import { invalid } from '../core/errors.ts';
 import { isId, newId } from '../core/ids.ts';
-import { HANDLED, type Router } from '../core/router.ts';
+import { HANDLED, type Req, type Router } from '../core/router.ts';
 import { bool, check, int, nullable, object, optional, str, type Check } from '../core/validate.ts';
 import { Store } from '../files/store.ts';
 import { addresses, deepLink } from '../net/links.ts';
 import { qrSvg } from '../net/qr.ts';
 import { record } from './activity.ts';
+import { lastBackup } from './disks.ts';
 import { asAdmin, everyone, label, tell } from './users.ts';
 
 export const VERSION: string = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version;
@@ -41,6 +42,13 @@ const settingsJson = ({ settings }: Ctx) => ({
   trash_days: settings.get('trash_days'),
   allow_unclassified: settings.get('allow_unclassified'),
 });
+
+/** Il link di un invito vale come una chiave: il disegno non deve restare nella memoria del browser. */
+function sendQr({ method, res }: Req, svg: string): typeof HANDLED {
+  res.writeHead(200, { 'Content-Type': 'image/svg+xml; charset=utf-8', 'Content-Length': Buffer.byteLength(svg), 'Cache-Control': 'no-store' });
+  res.end(method === 'HEAD' ? undefined : svg);
+  return HANDLED;
+}
 
 // ---------------------------------------------------------------- Statistiche
 
@@ -86,13 +94,6 @@ async function usage(ctx: Ctx) {
   }
   const list = (key: string, map: Map<string, Amount>) => [...map].sort(([, a], [, b]) => b.bytes - a.bytes).map(([value, amount]) => ({ [key]: value, ...amount }));
   return { ...totals, by_kind: list('kind', groups.kind), by_class: list('class_id', groups.class_id), by_user: list('user_id', groups.user_id) };
-}
-
-/** Lo scrive il comando `nass copia`, anche a server acceso: si rilegge ogni volta. */
-function lastBackup(ctx: Ctx): number | null {
-  const row = ctx.db.get<{ value: string }>("SELECT value FROM settings WHERE key = 'last_backup_at'");
-  const value: unknown = row && JSON.parse(row.value);
-  return typeof value === 'number' ? value : null;
 }
 
 // ---------------------------------------------------------------- Cancellazione del server
@@ -189,11 +190,10 @@ export function register(router: Router, ctx: Ctx): void {
     } catch {
       throw invalid({ data: 'Il link è troppo lungo per un codice QR.' });
     }
-    // Il link di un invito vale come una chiave: non deve restare nella memoria del browser.
-    req.res.writeHead(200, { 'Content-Type': 'image/svg+xml; charset=utf-8', 'Content-Length': Buffer.byteLength(svg), 'Cache-Control': 'no-store' });
-    req.res.end(req.method === 'HEAD' ? undefined : svg);
-    return HANDLED;
+    return sendQr(req, svg);
   });
+  // Collegare un altro dispositivo è di tutti: il codice dice soltanto dov'è il server.
+  router.get('/server/qr', 'user', (req) => sendQr(req, qrSvg(deepLink(ctx, 'pair'))));
 
   router.get('/admin/stats', 'admin', async () => ({
     disk: await ctx.store.disk(),
@@ -201,7 +201,7 @@ export function register(router: Router, ctx: Ctx): void {
     server: {
       version: VERSION, node: process.versions.node, platform: process.platform, arch: process.arch,
       uptime: Math.max(0, Math.round((ctx.now() - startedAt) / 1000)), started_at: startedAt,
-      last_backup_at: lastBackup(ctx), nightly_backup: ctx.config.nightlyCopy,
+      last_backup_at: lastBackup(ctx), nightly_backup: ctx.disks.isNightly,
     },
   }));
 }

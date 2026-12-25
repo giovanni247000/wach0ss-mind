@@ -142,8 +142,8 @@ export function createMedia(ctx: Ctx): MediaQueue {
       return drawn === 'done' ? path : null;
     },
 
-    async playable(file) {
-      return needsConversion(file) ? audio.playable(file) : { path: ctx.store.object(file.object), mime: file.mime, size: file.size };
+    async playable(file, always = false) {
+      return needsConversion(file) || (always && file.kind === 'audio') ? audio.playable(file) : { path: ctx.store.object(file.object), mime: file.mime, size: file.size };
     },
 
     forget(fileId) {

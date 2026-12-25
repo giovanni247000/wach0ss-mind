@@ -61,7 +61,7 @@ jobs:
           exec tini -s -- setpriv --reuid prova --regid prova --init-groups env HOME=/home/prova TMPDIR="$RUNNER_TEMP/prova" npm test
 
   ubuntu:
-    name: Installazione, ${{ matrix.su }} ${{ matrix.opzioni }}
+    name: ${{ matrix.da && 'Aggiornamento' || 'Installazione' }}, ${{ matrix.su }} ${{ matrix.opzioni }}
     runs-on: ${{ matrix.su }}
     timeout-minutes: 30
     strategy:
@@ -71,8 +71,13 @@ jobs:
           - { su: ubuntu-24.04, opzioni: --dati /mnt/disco-dati/nass }
           - { su: ubuntu-24.04-arm, opzioni: --copia /mnt/disco-dati/copia }
           - { su: ubuntu-26.04, opzioni: '' }
+          # Dalla versione 1.0.0, com'era il giorno in cui è uscita.
+          - { su: ubuntu-24.04-arm, opzioni: --dati /mnt/disco-dati/nass, da: aa3f1065ec3f3b377228ab36603cb6a5efb383b5 }
+          - { su: ubuntu-24.04, opzioni: --copia /mnt/disco-dati/copia, da: aa3f1065ec3f3b377228ab36603cb6a5efb383b5 }
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: ${{ !matrix.da && 1 || 0 }}
       - name: Un disco nuovo, come nella guida
         if: matrix.opzioni != ''
         run: |
@@ -81,6 +86,8 @@ jobs:
           sudo parted --script "$disco" mklabel gpt mkpart nass ext4 0% 100%
           sudo mkfs.ext4 -L nass "${disco}p1"
           sudo udevadm settle
+          # Qui /etc/fstab può volere in /mnt un disco temporaneo che il computer non ha: allora systemd non ricollega niente di ciò che sta lì sotto.
+          sudo sed -i '\#[[:space:]]/mnt[[:space:]]#d' /etc/fstab
           sudo mkdir -p /mnt/disco-dati
           echo "UUID=$(sudo blkid -s UUID -o value "${disco}p1")  /mnt/disco-dati  ext4  defaults,noatime,nofail,x-systemd.device-timeout=30  0  2" | sudo tee -a /etc/fstab
           sudo systemctl daemon-reload
@@ -89,12 +96,12 @@ jobs:
       - name: Un computer in cui Node non c'è ancora
         run: sudo rm -f /usr/local/bin/node /usr/bin/node
       - name: Installa e prova
-        run: bash .github/prova-installazione.sh prima ${{ matrix.opzioni }}
+        run: bash .github/prova-installazione.sh ${{ matrix.da && format('aggiorna {0}', matrix.da) || 'prima' }} ${{ matrix.opzioni }}
       - name: Toglie
         run: bash .github/prova-installazione.sh dopo
 
   debian:
-    name: Installazione, Debian ${{ matrix.debian }} su ${{ matrix.su }}
+    name: ${{ matrix.da && 'Aggiornamento' || 'Installazione' }}, Debian ${{ matrix.debian }} su ${{ matrix.su }}
     runs-on: ${{ matrix.su }}
     timeout-minutes: 30
     strategy:
@@ -102,8 +109,13 @@ jobs:
       matrix:
         debian: [12, 13]
         su: [ubuntu-24.04, ubuntu-24.04-arm]
+        da: ['', aa3f1065ec3f3b377228ab36603cb6a5efb383b5]
+        exclude:
+          - { su: ubuntu-24.04, da: aa3f1065ec3f3b377228ab36603cb6a5efb383b5 }
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: ${{ !matrix.da && 1 || 0 }}
       - name: Accende il computer
         run: |
           docker build --build-arg DEBIAN=${{ matrix.debian }} --tag computer --file .github/computer.Dockerfile .github
@@ -112,7 +124,7 @@ jobs:
           docker exec --user prova computer cp -R /sorgente /home/prova/wach0ss-mind
           docker exec computer sh -c 'cat /etc/os-release; uname -m'
       - name: Installa e prova
-        run: docker exec --user prova computer bash /home/prova/wach0ss-mind/.github/prova-installazione.sh prima
+        run: docker exec --user prova computer bash /home/prova/wach0ss-mind/.github/prova-installazione.sh ${{ matrix.da && format('aggiorna {0}', matrix.da) || 'prima' }}
       - name: Riavvia il computer
         run: docker restart --time 90 computer && sleep 5
       - name: Riparte da solo, poi toglie

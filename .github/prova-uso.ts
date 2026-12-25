@@ -8,6 +8,7 @@ import { landscape, pdf, song } from '../server/scripts/contenuti.ts';
 //
 //   node prova-uso.ts configura CODICE CARTELLA    la prima volta; nella cartella ci sono altri file da caricare
 //   node prova-uso.ts ritrova CARTELLA             dopo un aggiornamento, un riavvio o un ripristino: c'è ancora tutto?
+//   node prova-uso.ts pagina                       la pagina web si apre, e l'aiutante che monta i dischi risponde
 
 const BASE = process.env['NASS_PROVA'] ?? 'https://127.0.0.1:8443';
 // Il certificato l'ha fatto il server: l'app ne controlla l'impronta, qui basta che risponda.
@@ -133,7 +134,23 @@ async function findAgain(folder: string): Promise<void> {
   console.log(`Ci sono ancora tutti i ${kept.length} file, con gli stessi byte.`);
 }
 
+async function openPage(): Promise<void> {
+  const html = await (await fetch(BASE)).text();
+  const parts = [...html.matchAll(/(?:src|href)="(\/[^"]+)"/g)].map(([, path]) => path!);
+  check(parts.length >= 3, `alla pagina manca qualcosa: ${html}`);
+  for (const path of parts) {
+    const response = await fetch(BASE + path);
+    check(response.ok && (await response.arrayBuffer()).byteLength > 1000, `${path}: ${response.status}`);
+  }
+  token = (await json('POST', '/auth/login', { ...ME, device: DEVICE })).token;
+  const pulse = await json('GET', '/admin/disks/pulse');
+  check(pulse.available, `la pagina «Dischi» non funziona: ${pulse.reason}`);
+  const { disks } = await json('GET', '/admin/disks');
+  console.log(`La pagina si apre, e vede ${disks.length} dischi.`);
+}
+
 const [action, ...rest] = process.argv.slice(2);
 if (action === 'configura') await setUp(rest[0]!, rest[1]!);
 else if (action === 'ritrova') await findAgain(rest[0]!);
-else throw new Error('Si usa così: configura CODICE CARTELLA, oppure ritrova CARTELLA');
+else if (action === 'pagina') await openPage();
+else throw new Error('Si usa così: configura CODICE CARTELLA, ritrova CARTELLA, oppure pagina');

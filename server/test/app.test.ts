@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { once } from 'node:events';
 import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { Agent, get, type IncomingMessage } from 'node:http';
 import { request } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -210,4 +211,25 @@ test('il canale dal vivo avvisa solo chi è interessato e si chiude con la sessi
   await b.drain();
   assert.equal(b.closed, true);
   a.close();
+});
+
+test('chi si spegne finisce ciò che stava mandando, e non fa rientrare chi era collegato', async (t) => {
+  const nass = await startNass(t);
+  const bea = nass.user('bea');
+  const content = Buffer.alloc(24 << 20, 'x');
+  const { id } = await bea.upload('Film.mov', content);
+  // Una connessione sola, che resta aperta tra una richiesta e l'altra: come fanno i browser e gli iPhone.
+  const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+  t.after(() => agent.destroy());
+  const ask = (path: string): Promise<IncomingMessage> => new Promise((resolve, reject) => {
+    get(`${nass.base}/api/v1${path}`, { agent, headers: { Authorization: `Bearer ${bea.token}` } }, resolve).on('error', reject);
+  });
+  const film = await ask(`/files/${id}/content`);
+  const start = performance.now();
+  const off = nass.app.close();
+  nass.app.close = () => off;
+  assert.ok(Buffer.concat(await film.toArray()).equals(content));
+  await assert.rejects(ask('/live'), 'si ricollega a un server che sta per sparire, e crede che sia tornato');
+  await off;
+  assert.ok(performance.now() - start < 2500, 'si aspetta qualcuno a cui non c\'è più nulla da mandare');
 });

@@ -5,9 +5,12 @@ import { test } from 'node:test';
 import { KINDS } from '../src/admin/activity-routes.ts';
 import { PALETTE } from '../src/admin/users.ts';
 import { startNass } from './help.ts';
+import { installBrowser } from './web-dom.ts';
 
-// Le regole e le parole del pannello, senza schermate: confrontate con il contratto e, dove si può, con ciò che il server accetta davvero.
+// Le regole e le parole della pagina web, senza schermate: confrontate con il contratto e, dove si può, con ciò che il server accetta davvero.
 
+const request = globalThis.fetch;
+installBrowser((path, options) => request(path, options));
 const load = (file: string): Promise<any> => import(new URL(`../admin/js/${file}`, import.meta.url).href);
 const [grants, classes, people, activity, format, settings, shell] = await Promise.all(['grants.js', 'classes.js', 'people.js', 'activity.js', 'format.js', 'pages/settings.js', 'shell.js'].map(load));
 const CONTRACT = readFileSync(join(import.meta.dirname, '../../docs/API.md'), 'utf8');
@@ -170,9 +173,9 @@ test('persone: iniziali e nome utente proposto', () => {
 test('persone: una riga dice se è tutto a posto', () => {
   const now = new Date(2026, 11, 24, 12, 0).getTime();
   const say = (more: object) => people.situation({ active: true, has_password: true, invite_expires_at: null, last_seen_at: now - 60_000, ...more }, now);
-  assert.deepEqual(say({}), { text: 'Attivo ora', calm: true });
-  assert.deepEqual(say({ last_seen_at: new Date(2026, 11, 23, 21, 5).getTime() }), { text: 'Ultimo accesso ieri alle 21:05', calm: true });
-  assert.deepEqual(say({ last_seen_at: new Date(2026, 11, 8, 9, 0).getTime() }), { text: 'Ultimo accesso l\'8 dicembre', calm: true });
+  assert.deepEqual(say({}), { text: 'In linea ora', calm: true });
+  assert.deepEqual(say({ last_seen_at: new Date(2026, 11, 23, 21, 5).getTime() }), { text: 'Ultima attività ieri alle 21:05', calm: true });
+  assert.deepEqual(say({ last_seen_at: new Date(2026, 11, 8, 9, 0).getTime() }), { text: 'Ultima attività l\'8 dicembre', calm: true });
   assert.deepEqual(say({ last_seen_at: null }), { text: 'Nessun accesso finora', calm: true });
   assert.deepEqual(say({ active: false }), { text: 'Disattivato', calm: false });
   assert.deepEqual(say({ has_password: false, invite_expires_at: new Date(2026, 11, 31, 12, 51).getTime() }), { text: 'Invito in attesa, scade il 31 dicembre alle 12:51', calm: false });
@@ -204,12 +207,16 @@ test('attività: frasi, e nessun nome che il server non ha detto', () => {
   assert.equal(say('user.invite', { user_id: null, target_name: 'Marco' }), 'Dal server è stato preparato un invito per Marco');
   assert.equal(say('class.update', { user_id: null, target_name: 'Foto' }), 'Il server ha modificato la classe Foto');
   assert.equal(say('user.update', { target_id: 'a', target_name: 'Anna' }), 'Anna ha modificato il proprio profilo');
+  assert.equal(say('user.update', { target_id: 'a', target_name: 'Anna', detail: { role: 'member' } }), 'Anna ha lasciato l\'amministrazione');
+  assert.equal(say('user.delete', { user_id: 'sparita', target_id: 'sparita', target_name: 'Paola' }), 'Paola ha eliminato il proprio account');
+  assert.equal(say('user.delete', { target_name: 'Paola' }), 'Anna ha eliminato l\'utente Paola');
   assert.equal(say('user.update', { target_name: 'Marco', detail: { role: 'admin' } }), 'Anna ha affidato l\'amministrazione a Marco');
   assert.equal(say('user.update', { target_name: 'Marco', detail: { active: 0 } }), 'Anna ha disattivato l\'utente Marco');
   assert.equal(say('user.update', { target_name: 'Marco', detail: { sessions: 'closed' } }), 'Anna ha scollegato i dispositivi di Marco');
   assert.equal(say('file.rename', { user_id: 'sparito', target_name: 'a.txt' }), 'Una persona eliminata ha rinominato a.txt');
   assert.equal(say('auth.login_failed', { user_id: 'a', target_name: 'anna' }), 'Accesso non riuscito come anna', 'può essere stato chiunque');
   assert.equal(say('auth.login_failed', { user_id: null }), 'Accesso non riuscito con un nome utente che non esiste');
+  assert.equal(say('auth.login_failed', { user_id: 'andata' }), 'Accesso non riuscito con il nome utente di una persona eliminata', 'il nome c\'era, ma può essere stato chiunque');
   assert.equal(say('cosa.nuova'), 'Anna ha registrato “cosa.nuova”', 'un\'azione di un server più nuovo non rompe l\'elenco');
   const pieces = activity.sentence({ action: 'file.upload', user_id: 'a', target_name: '% strano', detail: {} }, () => 'Anna');
   assert.deepEqual(pieces.filter((piece: any) => piece.strong).map((piece: any) => piece.text), ['Anna', '% strano']);
@@ -236,8 +243,11 @@ test('indirizzi delle pagine: solo quelli previsti', () => {
     const found = shell.route(hash);
     return found && [found.section, found.params, Object.fromEntries(found.query)];
   };
-  assert.deepEqual(at(''), ['', [], {}]);
-  assert.deepEqual(at('#/'), ['', [], {}]);
+  assert.equal(at(''), null, 'l\'indirizzo nudo porta ai file, senza essere una pagina');
+  assert.deepEqual(at('#/file'), ['file', [], {}]);
+  assert.deepEqual(at('#/file/classe/01maky8z9vyqwkwecqqnv475tn?tipo=image&ordine=recent'), ['file', ['classe', '01maky8z9vyqwkwecqqnv475tn'], { tipo: 'image', ordine: 'recent' }]);
+  assert.deepEqual(at('#/musica/album/Un%20disco%2F1/Mina'), ['musica', ['album', 'Un disco/1', 'Mina'], {}]);
+  assert.equal(at('#/file/%E0%A4%A'), null);
   assert.deepEqual(at('#/utenti/'), ['utenti', [], {}]);
   assert.deepEqual(at('#/utenti/nuovo'), ['utenti', [], {}]);
   assert.deepEqual(at('#/utenti/01maky8z9vyqwkwecqqnv475tn'), ['utenti', ['01maky8z9vyqwkwecqqnv475tn'], {}]);

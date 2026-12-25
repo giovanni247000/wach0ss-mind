@@ -1,0 +1,384 @@
+/* L'archivio: la schermata iniziale, gli elenchi, il riquadro con le cartelle, le informazioni accanto. */
+
+/* La stanza: l'elenco scorre da solo, il resto sta fermo */
+.files-room { --gutter: clamp(1.25rem, 3vw, 2.75rem); display: flex; height: 100%; }
+.files-main { container: files / inline-size; position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; margin-inline: calc(var(--gutter) * -1); }
+.files-find:empty, .files-bars:empty { display: none; }
+.files-find { padding-inline: var(--gutter); }
+.files-bars { padding: 0 var(--gutter) .4rem; }
+.files-scroll { flex: 1; min-height: 0; padding: 2px var(--gutter) 4rem; overflow-y: auto; }
+.files-info { flex: 0 0 19rem; margin: 0 calc(var(--gutter) * -1) 0 var(--gutter); padding: 0 1.25rem 2rem; border-left: 1px solid var(--line); overflow-y: auto; scrollbar-width: thin; }
+.files-info > header { display: flex; align-items: center; justify-content: space-between; margin-bottom: .75rem; }
+.files-tasks { flex: 0 0 16.5rem; margin-left: var(--gutter); padding: 0 0 2rem 1.25rem; border-left: 1px solid var(--line); overflow-y: auto; }
+.about-line { display: block; }
+
+/* Che cosa si vede, in che ordine, in che forma; scegliendo dei file, che cosa farne */
+.shelf-bar { position: relative; min-height: 2.75rem; }
+.shelf-bar:has(> .tools:empty + [hidden]) { min-height: 0; }
+.tools { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding-block: .2rem; }
+.tools-view { display: flex; align-items: center; gap: .5rem; margin-left: auto; }
+.filter { gap: .45rem; min-width: 5rem; min-height: 2.1rem; padding: .2rem .8rem; border-color: var(--line); border-radius: 1.25rem; background: var(--page); font-size: .9375rem; }
+.filter > svg { width: 1rem; height: 1rem; color: var(--soft); }
+.filter .tile { width: 1.3rem; height: 1.3rem; margin-left: -.35rem; border-radius: .4rem; }
+.filter .avatar { width: 1.5rem; height: 1.5rem; margin-left: -.4rem; font-size: .625rem; }
+.filter span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.filter { --c: var(--accent); }
+.filter[data-on] { border-color: transparent; background: color-mix(in srgb, var(--tone) 16%, var(--page)); }
+.order { border-color: transparent; }
+.selection { position: absolute; inset: 0 -.5rem; z-index: 1; display: flex; align-items: center; gap: .25rem; padding: 0 .25rem; border-radius: .75rem; background: color-mix(in srgb, var(--accent) 10%, var(--page)); }
+.shelf-bar:not([data-always]):has(> .selection:not([hidden])) > .tools { visibility: hidden; }
+/* Dove si sceglie sempre, la barra non copre nulla: sta accanto */
+.shelf-bar[data-always] { display: flex; gap: .75rem; }
+[data-always] > .selection { position: static; flex: 1; order: -1; margin-left: -.5rem; }
+.selection-title { margin: 0 .5rem 0 .25rem; font-weight: 600; white-space: nowrap; }
+.selection-commands { display: flex; align-items: center; margin-left: auto; }
+.selection-commands .with-icon { min-height: 2.25rem; padding: .2rem .7rem; border-color: transparent; background: none; }
+.selection-commands .with-icon:not(:disabled):hover { background: color-mix(in srgb, var(--accent) 12%, var(--page)); }
+.selection .quiet { white-space: nowrap; }
+:is(.selection, .assignment) button:disabled { opacity: .45; cursor: default; }
+.selection-commands .selection-danger { color: var(--danger); }
+/* Mancando poco si stringono i filtri, invece di andare a capo */
+@container files (width > 56rem) {
+  .tools { flex-wrap: nowrap; }
+  .tools > * { flex-shrink: 1; }
+  .tools > :is(.quiet, .tools-view) { flex-shrink: 0; }
+}
+/* Dove i nomi dei comandi non ci stanno restano le icone; accanto ai filtri, anche per l'ordine */
+@container files (width <= 40rem) {
+  .filter ~ .tools-view .order span { position: absolute; clip-path: inset(50%); }
+}
+@container files (width <= 54rem) {
+  .selection-commands .with-icon { width: 2.5rem; padding: 0; }
+  .selection-commands .with-icon span { position: absolute; clip-path: inset(50%); }
+}
+/* Più stretto ancora non ci stanno nemmeno le icone: la barra scende in fondo, come sul telefono, e l'elenco non si sposta */
+@media (min-width: 56.01rem) {
+  @container files (width <= 38rem) {
+    .selection { flex-wrap: wrap; }
+    .selection-title { flex: 1; }
+    .selection-commands { flex-basis: 100%; justify-content: space-between; margin: 0; }
+    .shelf-bar:not([data-always]) { position: static; }
+    .shelf-bar:not([data-always]):has(> .selection:not([hidden])) > .tools { visibility: visible; }
+    .shelf-bar:not([data-always]) > .selection { inset: auto 0 0; z-index: 5; padding: .5rem var(--gutter); border-top: 1px solid var(--line); border-radius: 0; background: var(--page); }
+    .files-bars:has(> .shelf-bar:not([data-always])) + .files-scroll { padding-bottom: 8rem; scroll-padding-bottom: 6.5rem; }
+  }
+}
+
+/* Da classificare: la classe che vale per tutti i file scelti */
+.assignment { display: grid; gap: .9rem; }
+.assignment .primary { justify-self: start; }
+.assignment .class-options { max-height: none; }
+/* Accanto non ci sta: le classi vanno sotto l'elenco */
+@media (max-width: 88rem) {
+  .files-room:has(> .files-tasks:not([hidden])) { flex-direction: column; }
+  .files-tasks { flex: none; margin: 0; padding: 1rem 0; border: 0; border-top: 1px solid var(--line); }
+  .assignment { gap: .6rem; }
+  .assignment .class-options { max-height: 12.3rem; }
+}
+
+/* Le voci di un elenco */
+.entry { position: relative; user-select: none; -webkit-user-select: none; scroll-margin-block: 3rem 1rem; }
+.entry-link { color: var(--text); text-decoration: none; }
+.entry button:focus-visible { outline-offset: -3px; }
+/* Il contorno sta intorno a tutta la voce, non al solo nome */
+.entry-link:focus-visible { outline: 0; }
+.entry:has(.entry-link:focus-visible) { outline: 3px solid var(--accent); outline-offset: -3px; border-radius: .5rem; }
+.entry-link:hover .entry-name { text-decoration: underline; text-decoration-thickness: 1px; }
+.entry-name { display: flex; min-width: 0; white-space: pre; }
+.entry-start { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.entry-end { flex: none; }
+.entry-text { flex: 1; min-width: 0; }
+.entry-note { display: flex; align-items: center; gap: .3rem; min-width: 0; color: var(--soft); font-size: .875rem; overflow: hidden; }
+.entry-note .chip { flex: 0 1 auto; min-width: 2.5rem; }
+.entry-loose { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--soft); font-size: .8125rem; font-weight: 500; white-space: nowrap; }
+.entry-facts { display: flex; min-width: 0; color: var(--soft); font-size: .875rem; white-space: nowrap; }
+.entry-where { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.entry-where[data-path] { direction: rtl; text-align: left; }
+.entry-where + .entry-rest::before { content: '·'; margin: 0 .35rem; }
+.entry-everyone { display: -webkit-box; color: var(--soft); font-size: .875rem; overflow: hidden; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
+.entry-owner .avatar { width: 1.5rem; height: 1.5rem; font-size: .625rem; }
+.entry-owner[data-off] { opacity: .5; }
+.entry-icon { flex: none; display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: .5rem; background: color-mix(in srgb, var(--accent) 10%, var(--page)); color: var(--accent); }
+.entry-dots { flex: none; display: inline-flex; gap: .2rem; margin-left: auto; }
+.entry-dots:first-child { margin: 0 .1rem 0 0; }
+.entry-dots i { width: .5rem; height: .5rem; border-radius: 50%; background: var(--tone); forced-color-adjust: none; }
+/* Il colore di una classe lo sceglie una persona, e può essere quasi bianco o quasi nero: la tinta resta quella, cambia quanto è chiara. */
+:is(.entry-dots i, .filter, .class-tiles a, .class-labels a) { --tone: var(--c); }
+@supports (color: oklch(from red l c h)) {
+  :is(.entry-dots i, .filter, .class-tiles a, .class-labels a) { --tone: oklch(from var(--c) min(l, .72) c h); }
+  @media (prefers-color-scheme: dark) {
+    :is(.entry-dots i, .filter, .class-tiles a, .class-labels a) { --tone: oklch(from var(--c) max(l, .6) c h); }
+  }
+}
+.entry[data-busy] { opacity: .45; }
+.entry[data-sound] .entry-name { color: var(--accent); font-weight: 600; }
+.entry[data-current] { background: color-mix(in srgb, var(--accent) 6%, var(--page)); }
+.entry[aria-selected=true] { background: color-mix(in srgb, var(--accent) 12%, var(--page)); }
+.entries .entry[aria-selected=true]:hover { background: color-mix(in srgb, var(--accent) 16%, var(--page)); }
+[data-over] { background: color-mix(in srgb, var(--accent) 16%, var(--page)) !important; }
+.path a[data-over] { border-radius: 1px; outline: .3rem solid color-mix(in srgb, var(--accent) 16%, var(--page)); color: var(--text); }
+.files-main[data-over] { background: none !important; outline: 2px solid var(--accent); outline-offset: -4px; border-radius: 1rem; }
+.listing[data-stale] .entries { opacity: .4; }
+
+/* In righe. `--owned` è il posto per dire di chi è un file, dove possono essercene di altri. */
+.entries-table { --owned: 1.75rem; --columns: 2rem minmax(0, 1fr) 8.25rem 5.5rem var(--owned) 2.5rem; display: block; }
+.entries-table[data-detail=archive] { --columns: 2rem minmax(0, 1fr) minmax(0, 10.5rem) 8.25rem 5.5rem var(--owned) 2.5rem; }
+.entries-table[data-detail=trash] { --columns: 2rem minmax(0, 1fr) 8rem 7rem 5.5rem 0 5rem; }
+.entries-table[data-mine] { --owned: 0; }
+.entries-table :is(thead, tbody) { display: block; }
+.entries-table tr { display: grid; grid-template-columns: var(--columns); align-items: center; gap: 0 .75rem; border-bottom: 1px solid var(--line); }
+.entries-table :is(td, th) { min-width: 0; padding: 0; font-weight: 400; text-align: left; }
+.entries-table thead { position: sticky; top: -2px; z-index: 2; background: var(--page); color: var(--soft); font-size: .875rem; white-space: nowrap; }
+.entries-table thead tr { min-height: 2.25rem; }
+.entries-sort { gap: .3rem; min-height: 2rem; margin-left: -.5rem; padding: 0 .5rem; border: 0; background: none; color: inherit; font-size: inherit; font-weight: 500; }
+.entries-sort svg { width: .875rem; height: .875rem; }
+[aria-sort] .entries-sort { color: var(--text); }
+/* L'altezza prevista è quella vera, meno la linea sotto che si conta a parte: scorrendo un elenco lungo le righe non devono spostarsi sotto il puntatore. */
+.entries-table .entry { --h: 2.875rem; min-height: var(--h); content-visibility: auto; contain-intrinsic-block-size: auto calc(var(--h) - 1px); }
+.entries-table .entry:hover { background: var(--side); }
+.entries-table .entry-main { display: flex; align-items: center; gap: .75rem; padding-block: .25rem; }
+.entries-table .entry-main .thumb { width: 2.25rem; height: 2.25rem; }
+/* Anche la miniatura apre il file: il collegamento arriva fin lì. */
+.entries-table .entry-link { display: block; min-width: 0; }
+.entries-table .entry-link::after { content: ''; position: absolute; inset: 0 auto 0 0; width: 5.6rem; }
+.entry-check { position: relative; z-index: 1; display: grid; place-items: center; align-self: stretch; cursor: pointer; }
+.entry-check input { margin: 0; }
+.entries-table .entry .entry-check { opacity: 0; }
+.entries-table .entry:is(:hover, :focus-within) > .entry-check, [data-picking] .entry-check, .entry[aria-selected=true] .entry-check { opacity: 1 !important; }
+.entries-table td:is(.entry-place, .entry-date, .entry-modified, .entry-created, .entry-when, .entry-size) { color: var(--soft); font-size: .9375rem; white-space: nowrap; }
+td.entry-place { display: flex; overflow: hidden; text-overflow: ellipsis; }
+.entries-table :is(.entry-modified, .entry-created) { display: none; }
+.entries-table .entry-size { text-align: right; font-variant-numeric: tabular-nums; }
+/* Il titolo è più largo dei numeri: ciò che avanza va verso sinistra */
+.entries-table th.entry-size { display: flex; justify-content: flex-end; }
+.entry-size .entries-sort { flex: none; margin: 0 -.5rem 0 0; }
+.entry-more { display: flex; justify-content: flex-end; }
+.entry-more .icon-button { min-height: 2.25rem; }
+.entries-title { color: var(--soft); font-size: .9375rem; font-weight: 600; }
+.entries-table tr.entries-title { display: block; padding: 1.25rem 0 .4rem; }
+.entries-table tr.entries-title th { display: block; font-weight: 600; }
+.entries-table tbody:first-of-type tr.entries-title { padding-top: .5rem; }
+
+/* Sotto il nome le classi, e il resto accanto se ci sta */
+.entry-main .entry-text { display: flex; flex-wrap: wrap; align-items: center; gap: 0 .5rem; }
+.entry-main .entry-text > * { flex: 1 0 100%; }
+.entry-main .entry-note { flex: 0 1 auto; }
+[data-detail=folder] .entry-facts { flex: 1 0 auto; }
+
+/* C'è posto: ogni cosa nella sua colonna, e le classi accanto al nome */
+@container files (width > 56rem) {
+  .entries-table .entry-facts { display: none; }
+  .entries-table:not([data-detail=archive]) .entry-text { display: grid; grid-template-columns: fit-content(64%) minmax(0, 1fr); gap: 0 .75rem; }
+  .entry-main .entry-text > * { grid-column: 1 / -1; }
+  .entry-main .entry-link:has(+ .entry-note) { grid-column: 1; }
+  .entry-main .entry-link + .entry-note { grid-column: 2; }
+  .entries-table[data-detail=archive] .entry:not(.entry-folder):has(.entry-note) { --h: 3.5rem; }
+}
+/* Con il posto e tutto il resto in colonna, al nome serve più spazio prima di avere accanto le classi */
+@container files (width > 62rem) {
+  .entries-table[data-detail=archive] .entry-text { display: grid; grid-template-columns: fit-content(64%) minmax(0, 1fr); gap: 0 .75rem; }
+  .entries-table[data-detail=archive] .entry:not(.entry-folder):has(.entry-note) { --h: 2.875rem; }
+}
+/* Tutte e due le date */
+@container files (width > 72rem) {
+  .entries-table { --columns: 2rem minmax(0, 1fr) 9rem 9rem 6rem var(--owned) 2.5rem; }
+  .entries-table[data-detail=archive] { --columns: 2rem minmax(0, 1fr) minmax(0, 16rem) 9rem 9rem 6rem var(--owned) 2.5rem; }
+  .entries-table[data-detail=trash] { --columns: 2rem minmax(0, 1fr) 14rem 9rem 6rem 0 5rem; }
+  .entries-table .entry-date { display: none; }
+  .entries-table :is(.entry-modified, .entry-created) { display: block; }
+}
+/* Accanto al nome restano la data e la dimensione; sotto, con le classi, dove sta il file o chi l'ha eliminato */
+@container files (width <= 56rem) {
+  .entries-table.entries-table { --columns: 2rem minmax(0, 1fr) 8.25rem 5rem var(--owned) 2.5rem; }
+  .entries-table.entries-table[data-detail=trash] { --columns: 2rem minmax(0, 1fr) 7rem 5rem 0 5rem; }
+  .entries-table .entry { --h: 3.5rem; }
+  .entries-table .entry-place { display: none; }
+}
+@container files (40rem < width <= 56rem) {
+  .entries-table .entry-rest { display: none; }
+  .entries-table .entry-note + .entry-facts { flex: 1 1 6rem; }
+}
+/* Poco posto: tutto sotto il nome, come nell'app */
+@container files (width <= 40rem) {
+  .entries-table.entries-table { --columns: minmax(0, 1fr) auto 2.5rem; }
+  .entries-table.entries-table[data-detail=trash] { --columns: minmax(0, 1fr) 0 5rem; }
+  /* Scegliendo i comandi di ogni riga non servono: il posto va al nome */
+  [data-picking] .entries-table.entries-table { --columns: 2rem minmax(0, 1fr) auto; }
+  [data-picking] .entries-table.entries-table[data-detail=trash] { --columns: 2rem minmax(0, 1fr); }
+  [data-picking] .entries-table.entries-table[data-mine] { --columns: 2rem minmax(0, 1fr) 2.5rem; }
+  [data-picking] .entries-table:not([data-mine]) .entry-more, [data-picking] :is([data-mine], [data-detail=trash]) .entry-owned { display: none; }
+  .entries-table thead, .entries-table :is(.entry-date, .entry-when, .entry-size) { display: none; }
+  /* La casella compare sopra la miniatura */
+  .entries:not([data-picking]) .entry-check { position: absolute; top: .45rem; left: .1rem; width: 1.75rem; height: 1.75rem; border-radius: .5rem; background: color-mix(in srgb, var(--page) 88%, transparent); }
+  .entries:not([data-picking]) .entry-check:empty { display: none; }
+  .entries-table[data-detail=archive] .entry:not(.entry-folder):has(.entry-note), .entries-table[data-detail=trash] .entry { --h: 4.75rem; }
+  /* Nel cestino conta chi l'ha eliminato e quanto resta, una riga per uno: le classi no */
+  .entries-table[data-detail=trash] .entry-note { display: none; }
+  .entries-table[data-detail=trash] .entry-facts { flex-direction: column; }
+  .entries-table[data-detail=trash] .entry-rest::before { content: none; }
+  .entries-table .entry-main .thumb, .entries-table .entry-icon { width: 2.75rem; height: 2.75rem; }
+}
+
+/* A riquadri */
+.folder-cards, .home-first { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 13.5rem), 1fr)); gap: .6rem; }
+.file-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: .5rem .9rem; }
+.entries section + section { margin-top: 1.25rem; }
+.entries > section > .entries-title { margin-bottom: .6rem; }
+.folder-cards .entry, .folder-card { display: flex; align-items: center; gap: .7rem; min-height: 3.5rem; padding: .5rem .35rem .5rem .6rem; border: 1px solid var(--line); border-radius: .75rem; }
+.folder-cards .entry:hover, .folder-card:hover { background: var(--side); }
+.folder-cards .entry-link { display: block; }
+.folder-cards .entry-link::after { content: ''; position: absolute; inset: 0; border-radius: .75rem; }
+.folder-cards .icon-button { position: relative; z-index: 1; width: 2rem; }
+.folder-cards .entry-note { font-size: .8125rem; }
+.folder-cards .thumb { width: 2.25rem; height: 2.25rem; }
+/* Tutti alti uguali, con il posto per un nome su due righe */
+.file-cards .entry { --h: 14.5rem; height: var(--h); padding: .35rem; border-radius: 1rem; content-visibility: auto; contain-intrinsic-block-size: auto calc(var(--h) - .7rem); }
+.file-cards .entry:hover { background: var(--side); }
+.entry-picture { position: relative; }
+.entry-picture .thumb { width: 100%; height: calc(var(--h) - 5rem); border-radius: .75rem; }
+.entry-picture .thumb > svg { width: 2.5rem; height: 2.5rem; }
+.entry-picture .thumb-play { width: 1.75rem; }
+.entry-picture .thumb-play svg { width: 62%; height: 62%; }
+.entry-picture .entry-check { position: absolute; top: .3rem; left: .3rem; width: 2rem; height: 2rem; border-radius: .6rem; background: color-mix(in srgb, var(--page) 88%, transparent); opacity: 0; }
+.file-cards .entry:is(:hover, [data-current]) .entry-check { opacity: 1; }
+.entry-picture .entry-owner { position: absolute; top: .4rem; right: .4rem; border-radius: 50%; box-shadow: 0 0 0 2px var(--page); }
+.entry-line { display: flex; align-items: flex-start; margin-top: .4rem; padding-left: .15rem; }
+.file-cards .entry-link { flex: 1; min-width: 0; font-size: .9375rem; line-height: 1.35; }
+.file-cards .entry-link::after { content: ''; position: absolute; inset: 0; border-radius: 1rem; }
+.file-cards .entry-name { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; overflow-wrap: anywhere; }
+.file-cards .icon-button { position: relative; z-index: 1; width: 1.75rem; min-height: 1.6rem; margin: -.1rem -.15rem 0 .1rem; opacity: 0; }
+.file-cards .entry:is(:hover, [data-current]) .icon-button, .file-cards [aria-expanded] { opacity: 1; }
+.file-cards .entry-note { padding: .1rem .15rem 0; font-size: .8125rem; }
+
+/* Vuoto, in attesa, andato storto */
+.blank { display: grid; justify-items: center; gap: .6rem; padding: clamp(2rem, 9vh, 6rem) 1rem; text-align: center; }
+.blank button { margin-top: .5rem; }
+.listing-rest > p { padding: 1rem 0; text-align: center; margin-inline: auto; }
+.waiting-row { display: grid; grid-template: "a b" 1fr "a c" 1fr / 2.25rem 1fr; gap: .35rem .75rem; align-items: center; height: 3.25rem; padding: .6rem 0; }
+.waiting-row i { height: .7rem; border-radius: 4px; background: var(--line); }
+.waiting-row i:nth-child(1) { grid-area: a; height: 2.25rem; border-radius: .5rem; }
+.waiting-row i:nth-child(2) { width: min(16rem, 70%); }
+.waiting-row i:nth-child(3) { width: min(10rem, 45%); opacity: .6; }
+.waiting-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 13.5rem), 1fr)); gap: .6rem; }
+
+/* La schermata iniziale */
+.home-part { margin-top: 1.9rem; }
+.home > div:first-child:empty + div > .home-part { margin-top: 0; }
+.home-part > header { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-bottom: .75rem; }
+.home-part > header a { font-size: .9375rem; text-decoration: none; }
+.home-part > header a:hover { text-decoration: underline; }
+.home-note { display: flex; align-items: center; gap: .9rem; padding: .8rem 1rem; border-radius: .9rem; background: color-mix(in srgb, var(--accent) 9%, var(--page)); color: var(--text); text-decoration: none; }
+.home-note > svg { color: var(--accent); }
+.home-note > span { flex: 1; }
+.home-note strong { font-weight: 600; }
+.home-note .hint { display: block; }
+.home-note:hover { background: color-mix(in srgb, var(--accent) 14%, var(--page)); }
+.class-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: .75rem; }
+.class-tiles a { display: grid; grid-template: "tile count" "name lock" / 1fr auto; align-items: center; gap: .6rem .5rem; padding: .8rem .85rem; border-radius: .9rem; background: color-mix(in srgb, var(--tone) 9%, var(--page)); color: var(--text); text-decoration: none; }
+.class-tiles a:hover { background: color-mix(in srgb, var(--tone) 17%, var(--page)); }
+.class-tiles .tile { grid-area: tile; }
+.class-tiles .class-count { grid-area: count; align-self: start; font-size: 1.25rem; font-weight: 600; line-height: 1.2; }
+.class-tiles .class-name { font-weight: 500; }
+.class-count { color: var(--text); font-variant-numeric: tabular-nums; }
+.class-count[data-none] { color: var(--soft); }
+.class-lock { justify-self: end; color: var(--soft); }
+.class-lock svg { width: .95rem; height: .95rem; }
+.class-labels { display: flex; flex-wrap: wrap; gap: .5rem; }
+.class-labels li { max-width: 100%; }
+.class-labels a { display: flex; align-items: center; gap: .5rem; min-height: 2.4rem; padding: .25rem .85rem .25rem .4rem; border-radius: 1.25rem; background: color-mix(in srgb, var(--tone) 9%, var(--page)); color: var(--text); text-decoration: none; }
+.class-labels a:hover { background: color-mix(in srgb, var(--tone) 17%, var(--page)); }
+.class-labels .tile { width: 1.6rem; height: 1.6rem; border-radius: .5rem; }
+.class-labels .class-count { color: var(--soft); font-size: .9375rem; }
+/* «Da sistemare» sta in fila con le cartelle e i file che non sono in nessuna. */
+.home-first :is(.entries, section, ul) { display: contents; }
+.folder-card { display: grid; grid-template: "icon name count" auto "icon hint hint" auto / auto minmax(0, 1fr) auto; align-content: center; row-gap: 0; padding-right: .9rem; color: var(--text); text-decoration: none; }
+.folder-card .entry-icon { grid-area: icon; }
+.folder-card .hint { grid-area: hint; font-size: .8125rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-below a { display: none; }
+
+/* Cercare */
+.hint-groups:empty { display: none; }
+.hint-group { margin-bottom: 1.25rem; }
+.hints { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
+
+/* Il riquadro con tutto l'archivio */
+.pane-search { margin-bottom: .75rem; }
+.pane-search:empty { display: none; }
+.pane-search input[type=search] { padding-left: 2.4rem; font-size: .9375rem; }
+.pane-search input[type=search]:placeholder-shown { padding-right: .5rem; }
+.pane-part + .pane-part:not(:empty) { margin-top: 1rem; }
+.branch { position: relative; padding-left: calc(var(--n) * 1.1rem); }
+.icon-button.branch-toggle { position: absolute; top: 0; left: calc(var(--n) * 1.1rem - 1.35rem); z-index: 1; width: 1.6rem; min-height: 2.25rem; }
+.branch-toggle svg { width: .875rem; height: .875rem; }
+.pane-link > .icon-line { color: var(--soft); }
+.pane-link[aria-current] > .icon-line { color: inherit; }
+.space { margin-top: 1rem; padding: 0 .6rem; color: var(--soft); font-size: .8125rem; }
+.space-bar { height: .3rem; margin-bottom: .4rem; border-radius: 1rem; background: var(--line); overflow: hidden; }
+.space-bar i { display: block; width: var(--w); height: 100%; border-radius: inherit; background: var(--accent); }
+.space[data-tight] { color: var(--warn); }
+.space[data-tight] .space-bar i { background: var(--warn); }
+
+/* Trascinando */
+.drag-picture { position: fixed; top: -10rem; left: 0; display: flex; align-items: center; gap: .6rem; max-width: 18rem; padding: .5rem .9rem; border-radius: .6rem; background: var(--accent); color: var(--on); font-weight: 500; }
+.drag-picture span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drop-hint { position: fixed; bottom: 2rem; left: 50%; z-index: 9; max-width: min(34rem, calc(100vw - 2rem)); padding: .7rem 1.1rem; border-radius: 1.5rem; background: var(--accent); color: var(--on); font-weight: 500; transform: translateX(-50%); pointer-events: none; }
+.drop-hint[data-barred] { background: var(--text); color: var(--page); }
+
+/* Dove non si passa sopra con il mouse una casella invisibile si toccherebbe per sbaglio: si comincia da «Seleziona» */
+@media (hover: none) {
+  .entries:not([data-picking]) .entry .entry-check { display: none; }
+}
+@media (pointer: coarse) {
+  .filter { min-height: 2.75rem; }
+  .entry-more .icon-button { min-height: 2.75rem; }
+  .file-cards .icon-button { width: 2.25rem; min-height: 2.25rem; opacity: 1; }
+  .folder-cards .icon-button { width: 2.75rem; }
+  .icon-button.branch-toggle { min-height: 2.9rem; }
+  /* Dove non c'è spazio il pulsante resta piccolo, ma si può toccare anche un po' più in là */
+  :is(.file-cards .icon-button, .branch-toggle)::after { content: ''; position: absolute; inset: -.25rem; }
+  .branch-toggle::after { inset: 0 -.15rem 0 -.6rem; }
+  .home-part > header a { margin-block: -.65rem; padding-block: .65rem; }
+}
+
+@media (max-width: 56rem) {
+  .files-room { display: block; height: auto; }
+  .files-main { margin-inline: 0; }
+  .files-find { padding: 0; margin-bottom: 1rem; }
+  .files-bars { padding: 0; }
+  .files-scroll { padding: 0; overflow: visible; }
+  .files-tasks { position: sticky; bottom: var(--below); z-index: 3; max-height: none; padding: .75rem 0; background: var(--page); }
+  .assignment .class-options { grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); max-height: 9.7rem; }
+  [data-always] > .selection { margin: 0; padding: 0 0 .5rem; border: 0; }
+  [data-always] .selection-commands { display: none; }
+  .shelf-bar { min-height: 0; }
+  .shelf-bar:not([data-always]):has(> .selection:not([hidden])) > .tools { visibility: visible; }
+  .tools { flex-wrap: nowrap; margin-inline: -1rem; padding: 0 1rem; overflow-x: auto; scrollbar-width: none; }
+  .tools > * { flex: none; }
+  .tools-view { display: none; }
+  .tools:has(> .filter) { margin-bottom: .5rem; }
+  .files-add { width: 2.75rem; padding: 0; }
+  .files-add span { position: absolute; clip-path: inset(50%); }
+  .selection { position: fixed; inset: auto 0 var(--below); z-index: 5; flex-wrap: wrap; padding: .5rem .75rem; border-top: 1px solid var(--line); border-radius: 0; background: var(--page); }
+  .selection-title { flex: 1; }
+  .selection-commands { flex-basis: 100%; justify-content: space-between; margin: 0; }
+  .selection-commands .with-icon { flex-direction: column; gap: .1rem; width: auto; min-height: 3rem; padding: .2rem .35rem; font-size: .8125rem; }
+  .selection-commands .with-icon span { position: static; clip-path: none; }
+  /* L'ultima riga, e quella dove si è con la tastiera, stanno sopra la barra: sotto non si vedrebbero */
+  main:has(:not([data-always]) > .selection:not([hidden])) { padding-bottom: 9rem; }
+  html:has(:not([data-always]) > .selection:not([hidden])) { scroll-padding-bottom: 11.5rem; }
+  html:has(:not([data-always]) > .selection:not([hidden])):has(.player:not([hidden])) { scroll-padding-bottom: 15.5rem; }
+  .home-strip { margin-inline: -1rem; padding-inline: 1rem; overflow-x: auto; scrollbar-width: none; }
+  .home-strip .file-cards { display: flex; gap: .6rem; }
+  .home-strip .entry { --h: 12rem; flex: 0 0 7.75rem; }
+  /* Riquadri stretti: il pulsante sta sopra l'immagine, e il nome ha tutta la riga */
+  .home-strip .icon-button.icon-button { position: absolute; top: 4.85rem; right: .55rem; width: 2.25rem; min-height: 2.25rem; margin: 0; background: color-mix(in srgb, var(--page) 88%, transparent); }
+  .home-below a { display: flex; align-items: center; gap: .9rem; min-height: 3rem; margin-top: 1.25rem; padding: .5rem 1rem; border: 1px solid var(--line); border-radius: .75rem; color: var(--text); text-decoration: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .waiting { animation: wait 1.4s ease-in-out infinite alternate; }
+  .listing .entries { transition: opacity .15s; }
+}
+@media (forced-colors: active) {
+  .entry[aria-selected=true] { outline: 2px solid Highlight; outline-offset: -2px; }
+  [data-over] { outline: 2px dashed Highlight !important; outline-offset: -2px; }
+}

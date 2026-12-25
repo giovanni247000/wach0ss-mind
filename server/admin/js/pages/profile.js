@@ -1,53 +1,53 @@
-import { ApiError, api } from '../api.js';
-import { toast } from '../dialogs.js';
-import { h } from '../dom.js';
-import { field, form, newPassword } from '../forms.js';
-import { shortCode } from '../format.js';
-import { codeText, section } from '../parts.js';
+import { textButton } from '../controls.js';
+import { h, swap, throttle } from '../dom.js';
+import { bytes } from '../format.js';
+import { avatar, link, section } from '../parts.js';
+import { about, connection } from '../profile/about.js';
+import { deleteAccount } from '../profile/deletion.js';
+import { devices } from '../profile/devices.js';
+import { editProfile } from '../profile/edit.js';
+import { signOut } from '../profile/leaving.js';
+import { changePassword } from '../profile/password.js';
 
 /** @typedef {import('../parts.js').Page} Page */
+/** @typedef {import('../parts.js').Context['me']} Me */
 
-/** La propria password. Sbagliare quella attuale non fa uscire. */
-function passwordForm() {
-  const current = field({ name: 'current_password', label: 'Password attuale', type: 'password', autocomplete: 'current-password', maxlength: 200, check: (value) => (value ? '' : 'Scrivi la password che usi adesso.') });
-  const next = newPassword({ name: 'new_password', label: 'Nuova password', hint: 'Almeno 8 caratteri. Una frase che ricordi va benissimo.' });
-  const fields = [current, ...next.fields];
-  const element = form({
-    fields, submit: 'Cambia password',
-    send: async () => {
-      try {
-        await api.post('/me/password', { current_password: current.value, new_password: next.value() });
-      } catch (error) {
-        if (!(error instanceof ApiError) || error.code !== 'invalid_credentials') throw error;
-        throw new ApiError(422, 'validation', error.message, { fields: { current_password: 'Non è la password attuale.' } });
-      }
-      for (const item of fields) item.value = '';
-      toast('Password cambiata. Gli altri dispositivi dovranno accedere di nuovo.');
-    },
-  }, current.element, ...next.elements);
-  return section('Password', 'Dopo il cambio l\'accesso resta aperto solo qui.', element);
-}
-
-/** Il profilo di chi amministra. */
+/** Il proprio profilo, per tutti: chi sono, quanto spazio uso, da dove sono entrato. */
 export function profile(/** @type {Page} */ page) {
-  const { me } = page.context;
+  const { context } = page;
   page.heading('Il tuo profilo');
-  page.body.append(
-    section('Chi sei', null, h('p', {}, `${me.display_name}, nome utente ${me.username}.`), h('p', {}, h('a', { href: `#/utenti/${me.id}` }, 'Cambia nome, colore e ruolo'))),
-    passwordForm());
+  const edit = textButton({ icon: 'edit', label: 'Modifica', onclick: () => void editProfile(context) });
+  const [who, space, server] = [h('div'), h('div'), h('div')];
+  const linked = devices(page);
+  const measure = () => swap(space, usage(context.me));
+  const draw = () => {
+    swap(who, identity(context.me, edit));
+    measure();
+    swap(server, connection(context));
+  };
+  draw();
+  page.body.append(h('div', { class: 'profile' }, who, space, linked.element,
+    section('Sicurezza', 'Dopo il cambio l\'accesso resta aperto solo qui.', textButton({ icon: 'permissions', label: 'Cambia password', onclick: async () => (await changePassword(context)) && linked.reload() })),
+    server, about(context),
+    section('Account', null, h('div', { class: 'actions' },
+      textButton({ icon: 'logout', label: 'Esci', onclick: () => void signOut(context) }), h('button', { type: 'button', class: 'danger-quiet', onclick: () => void deleteAccount(context) }, 'Elimina account')))));
+
+  page.onrights(draw);
+  context.onspace(measure, page.signal);
+  // Lo spazio usato cambia con ogni file, ma il server lo dice solo a chi glielo chiede.
+  void context.refresh();
+  page.onchange(['files'], throttle(() => void (page.signal.aborted || context.refresh()), () => 2000));
 }
 
-/** L'unica pagina di chi non amministra. */
-export function member(/** @type {Page} */ page) {
-  const { me, server } = page.context;
-  const addresses = [...server.addresses.local, ...(server.addresses.remote ? [server.addresses.remote] : [])];
-  page.heading(`Ciao ${me.display_name}`);
-  page.body.append(
-    section('Mind si usa dall\'app', 'Da qui si amministra il server. File, calendario e musica sono nell\'app Wach0ss - Mind per iPhone.',
-      h('ol', { class: 'steps' },
-        h('li', {}, 'Installa Wach0ss - Mind dall\'App Store.'),
-        h('li', {}, 'Tocca “Collega il mio server” e scrivi uno di questi indirizzi:', h('ul', {}, addresses.map((address) => h('li', {}, address)))),
-        h('li', {}, 'L\'app mostra un codice di sicurezza. Continua solo se è questo:', codeText(shortCode(server.fingerprint))),
-        h('li', {}, `Accedi con il nome utente ${me.username} e la tua password.`))),
-    passwordForm());
+const identity = (/** @type {Me} */ me, /** @type {HTMLElement} */ edit) => h('section', { class: 'identity', 'aria-label': 'Chi sei' }, avatar(me),
+  h('div', {}, h('h2', {}, me.display_name), h('dl', { class: 'facts' }, h('dt', {}, 'Nome utente'), h('dd', {}, me.username), h('dt', {}, 'Ruolo'), h('dd', {}, me.role === 'admin' ? 'Amministra' : 'Utente')),
+    me.role === 'admin' && h('p', { class: 'hint' }, link(`#/utenti/${me.id}`, 'La tua scheda tra gli utenti'))),
+  edit);
+
+function usage(/** @type {Me} */ { used_bytes: used, quota_bytes: quota }) {
+  if (!quota) return section('Spazio usato sul server', null, h('p', { class: 'figure' }, bytes(used)));
+  const part = Math.min(1, used / quota);
+  return section('Spazio usato sul server', null, h('p', { class: 'figure' }, bytes(used), h('span', {}, ` di ${bytes(quota)}`)),
+    h('div', { class: 'bar', 'aria-hidden': true }, h('i', { class: part > 0.9 ? 'nearly-full' : 'files', style: { '--w': `${(part * 100).toFixed(2)}%` } })),
+    part === 1 && h('p', { class: 'attention' }, 'Non puoi caricare altro. Chi amministra il server può darti più spazio.'));
 }

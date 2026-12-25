@@ -357,7 +357,7 @@ export function removeUser(ctx: Ctx, req: Req, user: { id: string; display_name:
   const gone = passFiles(ctx, origin, user.id, legacy);
   passEvents(ctx, origin, user.id, legacy);
   passPlaylists(ctx, origin, user.id, legacy);
-  const uploads = ids(ctx.db.all('SELECT id FROM uploads WHERE user_id = ?', user.id));
+  const uploads = ids(ctx.db.all('SELECT id FROM uploads WHERE user_id = ? AND file_id IS NULL', user.id));
   revokeSessions(ctx, { userId: user.id }); // dopo i segnali: su un canale dal vivo già chiuso non si può più scrivere
   // Cartelle, sistemazioni, permessi, playlist rimaste, caricamenti, inviti e diario se ne vanno con la riga.
   ctx.db.run('DELETE FROM users WHERE id = ?', user.id);

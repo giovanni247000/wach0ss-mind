@@ -8,10 +8,10 @@ import { cleanName } from '../core/names.ts';
 import { created, drain, type AuthUser, type Req, type Router } from '../core/router.ts';
 import { id, instant, int, list, nullable, object, optional, str, type Check } from '../core/validate.ts';
 import { cleanMime, typeOf } from '../media/kinds.ts';
-import { cancel, CANCELLED, checkQuota, checkRights, PATIENCE, register as registerArrival, UNPLACED, type Upload } from './arrivals.ts';
+import { cancel, CANCELLED, checkQuota, checkRights, PATIENCE, register as registerArrival, UNPLACED, type Sender, type Upload } from './arrivals.ts';
 import { defaultClasses, requireFolder } from './folders.ts';
 import { readFile, type FileJson } from './model.ts';
-import { exclusive, finalHash, forgetProgress, idle, isActive, receive, TIMES } from './receive.ts';
+import { exclusive, finalHash, forgetProgress, idle, isActive, receive, storeBytes, TIMES } from './receive.ts';
 import { removeContents } from './trash.ts';
 
 export { uploadsIdle } from './receive.ts';
@@ -199,7 +199,7 @@ function finished(ctx: Ctx, req: Req, upload: Upload): UploadJson {
  * Se sono arrivati tutti i byte li mette al sicuro e registra il file. Va chiamata dentro `exclusive`. Non dipende da chi ha fatto la richiesta:
  * se intanto il telefono si scollega, il lavoro arriva in fondo lo stesso.
  */
-async function finish(ctx: Ctx, req: Req, uploadId: string): Promise<void> {
+async function finish(ctx: Ctx, sender: Sender, uploadId: string): Promise<void> {
   const upload = find(ctx, uploadId);
   if (!upload || upload.file_id !== null) return;
   const { bytes, path, isSettled } = await arrived(ctx, upload);
@@ -215,7 +215,7 @@ async function finish(ctx: Ctx, req: Req, uploadId: string): Promise<void> {
       const now = find(ctx, uploadId);
       if (!now) throw notFound('Caricamento');
       if (now.file_id !== null) throw gone();
-      return registerArrival(ctx, stillActive(ctx, req.user), req.session.id, now, { sha256, ...type }, zoneOf(req));
+      return registerArrival(ctx, sender, now, { sha256, ...type });
     });
     // Prima si butta ciò che riguardava il contenuto di prima, poi si analizza quello nuovo.
     if (dropped) await removeContents(ctx, [dropped]);
@@ -233,16 +233,18 @@ async function finish(ctx: Ctx, req: Req, uploadId: string): Promise<void> {
 }
 
 /** La sessione non conta più, i byte sono arrivati quando era valida; la persona sì, con il ruolo che ha adesso. */
-function stillActive(ctx: Ctx, user: AuthUser): AuthUser {
+export function stillActive(ctx: Ctx, user: AuthUser): AuthUser {
   const row = ctx.db.get<Pick<AuthUser, 'role'>>('SELECT role FROM users WHERE id = ? AND active = 1', user.id);
   if (!row) throw new ApiError('unauthorized', 'La sessione è scaduta. Accedi di nuovo.');
   return { ...user, role: row.role };
 }
 
+const phone = (ctx: Ctx, req: Req): Sender => ({ person: () => stillActive(ctx, req.user), origin: req.session.id, tz: zoneOf(req), isFromDisk: false });
+
 /** Come `finish`, per chi resta ad aspettare: se c'è un rifiuto lo riceve lui, a meno che intanto non se ne sia andato. */
 async function finishNow(ctx: Ctx, req: Req, uploadId: string): Promise<void> {
   try {
-    await finish(ctx, req, uploadId);
+    await finish(ctx, phone(ctx, req), uploadId);
   } catch (error) {
     const refusal = refusals.get(uploadId);
     if (refusal) refusal.isTold = !req.res.destroyed;
@@ -253,9 +255,62 @@ async function finishNow(ctx: Ctx, req: Req, uploadId: string): Promise<void> {
 /** Riprende una registrazione interrotta senza far aspettare chi chiede. */
 function finishLater(ctx: Ctx, req: Req, uploadId: string): void {
   if (isActive(uploadId)) return;
-  exclusive(uploadId, () => finish(ctx, req, uploadId)).catch((error: unknown) => {
+  exclusive(uploadId, () => finish(ctx, phone(ctx, req), uploadId)).catch((error: unknown) => {
     if (!(error instanceof ApiError)) ctx.log.error('Un caricamento completo non si riesce a registrare', error);
   });
+}
+
+// ---------------------------------------------------------------- Da un disco
+
+/** Un file di un disco collegato al server, con classi e cartella già decise da chi importa. */
+export interface Parcel extends Pick<Upload, 'client_ref' | 'name' | 'size' | 'modified_at' | 'folder_id'> {
+  class_ids: string[];
+}
+
+/** Aperto o annullato: non ne è nato nessun file. */
+const UNBORN = "ifnull(file_id, '') = ''";
+
+/**
+ * Fa entrare un file in una volta sola, per la strada dei telefoni: la riga, i byte, la registrazione. Restituisce l'id del file.
+ * Se qualcosa va storto è come se non fosse mai partito: i byte sono ancora sul disco, e la prossima volta si rileggono da lì.
+ */
+export async function take(ctx: Ctx, sender: Sender, { class_ids, ...parcel }: Parcel, chunks: AsyncIterable<Buffer>): Promise<string> {
+  const { id: userId } = sender.person();
+  // Rimasto aperto quando il server si è fermato di colpo.
+  const left = ctx.db.get<{ id: string }>(`SELECT id FROM uploads WHERE user_id = ? AND client_ref = ? AND ${UNBORN}`, userId, parcel.client_ref);
+  if (left) await exclusive(left.id, () => undo(ctx, left.id));
+  const mayContinue = async (missing: number): Promise<void> => {
+    sender.person();
+    const { free } = await ctx.store.disk();
+    if (free - missing < ctx.config.minFreeBytes) throw diskFull();
+  };
+  await mayContinue(parcel.size);
+  const [uploadId, now] = [newId(), ctx.now()];
+  const known = { mime: null, sha256: null, replace_file_id: null, base_rev: null, created_at: now, updated_at: now, file_id: null };
+  ctx.db.tx(() => {
+    // Il file nato l'altra volta è stato eliminato per sempre: questo ne prende il posto.
+    ctx.db.run('DELETE FROM uploads WHERE user_id = ? AND client_ref = ? AND NOT EXISTS (SELECT 1 FROM files WHERE id = file_id)', userId, parcel.client_ref);
+    write(ctx, sender.person(), { id: uploadId, user_id: userId, ...parcel, class_ids: JSON.stringify(class_ids), ...known });
+  });
+  return exclusive(uploadId, async () => {
+    try {
+      if (parcel.size > 0) await storeBytes(chunks, { id: uploadId, size: parcel.size, path: ctx.store.part(uploadId), start: 0, offset: 0 }, mayContinue);
+      await finish(ctx, sender, uploadId);
+      const fileId = find(ctx, uploadId)?.file_id;
+      if (!fileId) throw gone();
+      return fileId;
+    } catch (error) {
+      await undo(ctx, uploadId).catch((also: unknown) => ctx.log.warn('Non riesco a togliere un file copiato a metà', also));
+      throw error;
+    }
+  });
+}
+
+/** Prima i byte, poi la riga: a disco pieno è lo spazio che serve al database. Se il file è nato non tocca nulla. Va chiamata dentro `exclusive`. */
+async function undo(ctx: Ctx, uploadId: string): Promise<void> {
+  forgetProgress(uploadId);
+  await rm(ctx.store.part(uploadId), { force: true });
+  if (ctx.db.run(`DELETE FROM uploads WHERE id = ? AND ${UNBORN}`, uploadId)) await ctx.store.remove(uploadId);
 }
 
 // ---------------------------------------------------------------- Rotte

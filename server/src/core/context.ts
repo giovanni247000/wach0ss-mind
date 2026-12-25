@@ -2,6 +2,7 @@ import type { Config } from '../config.ts';
 import type { Settings } from '../admin/settings.ts';
 import type { Store } from '../files/store.ts';
 import type { Live } from '../live/sse.ts';
+import type { Desk } from '../storage/desk.ts';
 import type { TlsMaterial } from '../net/tls.ts';
 import type { Bus } from './bus.ts';
 import type { Db } from './db.ts';
@@ -25,8 +26,8 @@ export interface Media {
   enqueue(fileId: string): void;
   /** Percorso di un JPEG, creato se manca; null se per quel file non si può. */
   thumbnail(file: Content, size: 'small' | 'large'): Promise<string | null>;
-  /** Percorso di un audio che iOS sa leggere, convertito se serve. */
-  playable(file: Content): Promise<{ path: string; mime: string; size: number }>;
+  /** Percorso di un audio che iOS sa leggere, convertito se serve. `always`: convertito comunque, per chi ne legge meno. */
+  playable(file: Content, always?: boolean): Promise<{ path: string; mime: string; size: number }>;
   /** Butta le copie ricavate dal file. */
   forget(fileId: string): void;
   close(): Promise<void>;
@@ -42,6 +43,7 @@ export interface Ctx {
   settings: Settings;
   store: Store;
   media: Media;
+  disks: Desk;
   /** Il certificato in uso; null finché il server non è partito. */
   tls: TlsMaterial | null;
   /** L'ora corrente; i test la possono spostare. */

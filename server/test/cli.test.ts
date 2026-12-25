@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { VERSION } from '../src/admin/server.ts';
-import { copyArchive } from '../src/backup.ts';
+import { copyArchive } from '../src/copy.ts';
 import { newId } from '../src/core/ids.ts';
 import { envOf, expect, modeOf, objectOf, run, start, temp, wake } from './cli-help.ts';
 import { startNass } from './help.ts';
@@ -76,6 +76,10 @@ test('stato riconosce un server spento, uno diverso e un archivio che non è que
   // L'id si può chiedere lo stesso: serve proprio a scoprire quale archivio c'è.
   await expect(0, new RegExp(nass.ctx.settings.get('server_id')), ['stato', '--id'], { ...envOf(nass), NASS_SERVER_ID: newId() });
   await expect(0, /mai\. Per farla: nass copia/, ['stato'], envOf(nass));
+  // Chi lo chiede poi lo scrive nella configurazione, che leggono programmi di root: un nome che non è uno dei nostri non esce da qui.
+  other.ctx.db.run('UPDATE settings SET value = ? WHERE key = ?', JSON.stringify('altro\nRIGA_IN_PIU=1'), 'server_id');
+  const { out } = await expect(1, /non è uno dei nostri/, ['stato', '--id'], envOf(other));
+  assert.ok(!out.includes('RIGA_IN_PIU'));
 });
 
 test('crea non mette mai un archivio nuovo sopra a qualcosa', async () => {
@@ -115,6 +119,9 @@ test('un comando scritto male finisce con 2 e spiega come si scrive', async () =
   const { out } = await expect(0, /\[--per classe\|utente\]/, ['aiuto', 'esporta'], env);
   assert.equal((await expect(0, /./, ['export', '--help'], env)).out, out);
   assert.equal((await expect(0, /./, ['--version'], env)).out, `${VERSION}\n`);
+  // Una domanda non finisce con un punto; e il server, dove c'è systemd, lo spegne il comando.
+  await expect(0, /\n\nOgni file ha il suo contenuto\?\nCon --sha256/, ['aiuto', 'controlla'], env);
+  await expect(0, /\n\nRimette una copia di sicurezza\.\nIl server si spegne e si riaccende da solo; con Docker va spento prima\.\n/, ['aiuto', 'ripristina'], env);
 });
 
 test('controlla trova ciò che manca, ciò che è rovinato e ciò che nessuno usa', async (t) => {

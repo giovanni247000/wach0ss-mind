@@ -41,6 +41,20 @@ export const UNPLACED = 'unplaced';
 export const CANCELLED = '';
 /** Un caricamento fermo da così tanto si butta. */
 export const PATIENCE = 48 * 60 * 60_000;
+/** Un caricamento finito si dimentica dopo 30 giorni (cleanup.ts). Ciò che viene da un disco mai: lo stesso disco si può collegare di nuovo tra un anno. */
+const FOREVER = Date.UTC(2200, 0);
+
+/** Chi manda un file: un telefono, o chi ne copia da un disco collegato al server. */
+export interface Sender {
+  /** Chi è, con il ruolo di adesso: mentre arrivano i byte può cambiare tutto. Lancia un errore se non può più mandare nulla. */
+  person: () => AuthUser;
+  /** La sessione che lo manda, per i segnali dal vivo; `null` se non è di un dispositivo in particolare. */
+  origin: string | null;
+  /** Il fuso delle date nei nomi. */
+  tz: string;
+  /** Nel registro non se ne scrive uno per uno (basta la riga dell'importazione), e ci si ricorda per sempre di averlo già preso. */
+  isFromDisk: boolean;
+}
 
 /** Da questo momento non può più diventare un file. `idleSince`: solo se è fermo da allora. Restituisce `false` se non era aperto. */
 export const cancel = (ctx: Ctx, uploadId: string, idleSince = Number.MAX_SAFE_INTEGER): boolean =>
@@ -74,10 +88,14 @@ export function checkRights(ctx: Ctx, user: AuthUser, upload: Upload): StoredFil
     if (file.rev === upload.base_rev) return file;
     throw new ApiError('conflict', 'Nel frattempo il file è cambiato. Guarda la versione nuova prima di sostituirla.', { current_rev: file.rev });
   }
-  const classIds = JSON.parse(upload.class_ids) as string[];
+  checkClasses(ctx, user, JSON.parse(upload.class_ids) as string[]);
+  return null;
+}
+
+/** Le classi di un file nuovo: chi lo manda deve poterci aggiungere. */
+export function checkClasses(ctx: Ctx, user: AuthUser, classIds: string[]): void {
   if (classIds.length) checkClassChange(ctx.db, user, user.id, [], classIds);
   else if (!ctx.settings.get('allow_unclassified')) throw new ApiError('class_required', 'Scegli almeno una classe.');
-  return null;
 }
 
 /**
@@ -92,15 +110,16 @@ export function checkQuota(ctx: Ctx, user: AuthUser, payer: string, freed = 0): 
 
 // ---------------------------------------------------------------- Registrazione
 
-/** Registra il file arrivato, con tutti i controlli rifatti. Va chiamata in una transazione, con il contenuto già al suo posto in `objects/`. `tz`: il fuso delle date nei nomi. */
-export function register(ctx: Ctx, user: AuthUser, origin: string, upload: Upload, contents: Contents, tz: string): Arrival {
+/** Registra il file arrivato, con tutti i controlli rifatti. Va chiamata in una transazione, con il contenuto già al suo posto in `objects/`. */
+export function register(ctx: Ctx, sender: Sender, upload: Upload, contents: Contents): Arrival {
+  const user = sender.person();
   const replaced = checkRights(ctx, user, upload);
-  const arrival = replaced ? replaceContent(ctx, user, origin, upload, contents, replaced, tz) : createFile(ctx, user, origin, upload, contents, tz);
-  ctx.db.run('UPDATE uploads SET file_id = ?, updated_at = ? WHERE id = ?', arrival.fileId, ctx.now(), upload.id);
+  const arrival = replaced ? replaceContent(ctx, user, sender, upload, contents, replaced) : createFile(ctx, user, sender, upload, contents);
+  ctx.db.run('UPDATE uploads SET file_id = ?, updated_at = ? WHERE id = ?', arrival.fileId, sender.isFromDisk ? FOREVER : ctx.now(), upload.id);
   return arrival;
 }
 
-function createFile(ctx: Ctx, user: AuthUser, origin: string, upload: Upload, { sha256, kind, mime }: Contents, tz: string): Arrival {
+function createFile(ctx: Ctx, user: AuthUser, { origin, tz, isFromDisk }: Sender, upload: Upload, { sha256, kind, mime }: Contents): Arrival {
   checkQuota(ctx, user, user.id);
   const [id, now] = [newId(), ctx.now()];
   const classIds = JSON.parse(upload.class_ids) as string[];
@@ -118,11 +137,11 @@ function createFile(ctx: Ctx, user: AuthUser, origin: string, upload: Upload, { 
     const hasPlace = folder === null || (folder !== UNPLACED && ctx.db.get('SELECT 1 FROM folders WHERE id = ? AND user_id = ?', folder, user.id));
     if (hasPlace) ctx.db.run('INSERT INTO placements (user_id, file_id, folder_id, placed_at) VALUES (?, ?, ?, ?)', user.id, id, folder, now);
   });
-  record(ctx, user.id, 'file.upload', { type: 'file', id, name }, { size: upload.size });
+  if (!isFromDisk) record(ctx, user.id, 'file.upload', { type: 'file', id, name }, { size: upload.size });
   return { fileId: id, dropped: null };
 }
 
-function replaceContent(ctx: Ctx, user: AuthUser, origin: string, upload: Upload, { sha256, kind, mime }: Contents, file: StoredFile, tz: string): Arrival {
+function replaceContent(ctx: Ctx, user: AuthUser, { origin, tz }: Sender, upload: Upload, { sha256, kind, mime }: Contents, file: StoredFile): Arrival {
   const now = ctx.now();
   // Se l'ultima versione messa da parte è di poco fa e della stessa persona, il contenuto di adesso è suo e di questa stessa seduta.
   const last = ctx.db.get<{ by: string | null }>(

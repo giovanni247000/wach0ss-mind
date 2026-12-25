@@ -25,7 +25,7 @@
     <main>
       <div id="valido" hidden>
         <h1>Sei tra le persone invitate su “<span id="nome"></span>”</h1>
-        <p class="guida">È un archivio con file, calendario e musica, a cui accedi con l'app Wach0ss - Mind per iPhone.</p>
+        <p class="guida">È un archivio con file, calendario e musica. Ci entri con l'app Wach0ss - Mind per iPhone, o dal browser di un computer.</p>
         <ol class="passi">
           <li>
             <h2>Installa l'app</h2>
@@ -40,6 +40,12 @@
         </ol>
         <p>Non succede nulla? <button class="pulsante secondario" id="copia" type="button">Copia l'invito</button></p>
         <p>Poi apri Mind, tocca “Ho un invito” e “Incolla”.</p>
+        <section id="computer" hidden>
+          <h2>Oppure dal computer</h2>
+          <p>Quando sei nella rete di casa o dell'ufficio in cui sta il server, apri il primo di questi indirizzi che risponde e scegli una password:</p>
+          <ul id="indirizzi"></ul>
+          <p>Il browser avvisa che la connessione non è privata: il certificato l'ha fatto il server stesso, e il browser non può sapere di chi è. Per averne la certezza, guarda l'impronta SHA-256 del certificato: deve cominciare con <code id="impronta"></code>.</p>
+        </section>
         <p class="dato">Il server risponde a <code id="indirizzo"></code>. Se non conosci chi ti ha mandato questo invito, non aprirlo.</p>
       </div>
       <div id="rotto">

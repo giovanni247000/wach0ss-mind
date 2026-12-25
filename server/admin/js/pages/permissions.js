@@ -4,7 +4,7 @@ import { saveBar } from '../forms.js';
 import { counted } from '../format.js';
 import { LEVELS, NOTHING, grantOf, levelsFor, putGrant, sameGrant } from '../grants.js';
 import { Edits, levelGuide, levelMenu } from '../levels.js';
-import { avatar, badge, empty, link, readRights, remote } from '../parts.js';
+import { avatar, tile, empty, link, readRights, remote } from '../parts.js';
 
 /** @typedef {import('../people.js').AdminUser} AdminUser */
 /** @typedef {import('../classes.js').AdminClass} AdminClass */
@@ -35,7 +35,7 @@ export function permissions(/** @type {import('../parts.js').Page} */ page) {
       bar.update();
       if (!columns.length) return empty('Non ci sono ancora classi.', h('a', { class: 'button', href: '#/classi/nuova?area=files' }, 'Crea la prima classe'));
       if (!users.some((user) => user.role === 'member')) {
-        return empty('Ci sono solo amministratori, e chi amministra può fare tutto in ogni classe.', h('a', { class: 'button', href: '#/utenti/nuovo' }, 'Nuovo utente'));
+        return empty('Ci sono solo amministratori, e chi amministra può fare tutto in ogni classe.', h('a', { class: 'button', href: '#/utenti/nuovo' }, 'Nuova persona'));
       }
       return [
         h('p', { class: 'hint' }, 'Tocca una cella per cambiarla, oppure il nome di una persona o di una classe per cambiarle tutte. Con la tastiera: frecce per spostarti, spazio per il menu, cifre da 0 (nessun accesso) a 4 (controllo completo).'),
@@ -88,7 +88,7 @@ function matrix(users, columns, edits, place, onchange) {
       const level = await chooseLevel(klass.name, `Lo stesso livello per ${counted(mine.length, 'persona', 'persone')}. Si salva insieme al resto.`, levelsFor(klass.scope), link(`#/classi/${klass.id}`, 'Apri la classe'));
       if (level) pickAll(mine, level);
     },
-  }, badge(klass), h('span', { class: 'head-name' }, klass.name), klass.scope !== 'shared' && h('span', { class: 'hint' }, klass.scope === 'busy' ? 'occupato' : 'personale')));
+  }, tile(klass), h('span', { class: 'head-name' }, klass.name), klass.scope !== 'shared' && h('span', { class: 'hint' }, klass.scope === 'busy' ? 'occupato' : 'personale')));
 
   /** Ciò che si raggiunge con le frecce: la prima riga sono le classi, la prima colonna le persone. @type {(HTMLElement | null)[][]} */
   const grid = [[null, ...heads]];
@@ -96,14 +96,15 @@ function matrix(users, columns, edits, place, onchange) {
     const face = [avatar(user), h('span', { class: 'row-text' }, h('span', { class: 'row-name' }, user.display_name), !user.active && h('span', { class: 'hint' }, 'Disattivato'))];
     if (user.role === 'admin') return h('tr', { class: 'fixed' }, h('th', { scope: 'row' }, h('div', { class: 'head' }, face)), h('td', { colspan: columns.length }, h('span', { class: 'hint' }, 'Amministra: può tutto in ogni classe.')));
     const mine = columns.map((klass) => {
-      const saved = savedGrant(user, klass.id);
+      // Si chiede ogni volta: appena salvato è già cambiato, e la tabella si rilegge dopo.
+      const saved = () => savedGrant(user, klass.id);
       const pick = (/** @type {Grant} */ grant) => {
-        edits.pick(user.id, klass, grant, saved);
+        edits.pick(user.id, klass, grant, saved());
         show();
         onchange();
       };
-      const menu = levelMenu({ id: `cella-${user.id}-${klass.id}`, who: user.display_name, klass, grant: saved, compact: true, onpick: pick });
-      const show = () => menu.show(edits.get(user.id, klass.id) ?? saved, edits.get(user.id, klass.id) !== undefined);
+      const menu = levelMenu({ id: `cella-${user.id}-${klass.id}`, who: user.display_name, klass, grant: saved(), compact: true, onpick: pick });
+      const show = () => menu.show(edits.get(user.id, klass.id) ?? saved(), edits.get(user.id, klass.id) !== undefined);
       show();
       return { user, klass, menu, pick };
     });

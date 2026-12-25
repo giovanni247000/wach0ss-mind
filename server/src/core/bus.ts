@@ -1,6 +1,6 @@
 // Segnali interni "è cambiato qualcosa": li ascoltano gli aggiornamenti dal vivo.
 
-export type Topic = 'files' | 'folders' | 'calendar' | 'playlists' | 'classes' | 'me' | 'users';
+export type Topic = 'files' | 'folders' | 'calendar' | 'playlists' | 'classes' | 'me' | 'users' | 'disks';
 
 export interface Change {
   topics: Topic[];

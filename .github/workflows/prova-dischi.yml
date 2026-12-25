@@ -1,0 +1,48 @@
+# La pagina «Dischi» su computer interi, virtuali: dischi USB che si attaccano, si riempiono, si rompono e si strappano, la corrente che manca. Dura una ventina di minuti.
+name: Prova dei dischi
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - server/src/storage/**
+      - server/src/*.ts
+      - server/deploy/**
+      - server/package.json
+      - install.sh
+      - .github/computer-virtuale.ts
+      - .github/prova-dischi.*
+      - .github/workflows/prova-dischi.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prova-dischi-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  dischi:
+    name: ${{ matrix.storia }}, ${{ matrix.sistema }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # Le storie sono in prova-dischi.ts.
+        storia: [sposta, amano, desktop, contenuti, importa, copia, comandi, togli, interrotto, strappi, rovinato, torna]
+        sistema: [debian-12, debian-13, ubuntu-24.04]
+        include:
+          - { storia: sposta, sistema: ubuntu-22.04 }
+          - { storia: copia, sistema: ubuntu-22.04 }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: bash .github/prova-dischi.sh ${{ matrix.sistema }} ${{ matrix.storia }}
