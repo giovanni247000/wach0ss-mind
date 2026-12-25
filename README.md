@@ -1,0 +1,109 @@
+<p align="center"><img src="site/icona.png" width="128" height="128" alt=""></p>
+
+<h1 align="center">Wach0ss - Mind</h1>
+
+<p align="center"><strong>File, calendario e musica condivisi, su un computer che è tuo.</strong></p>
+
+<p align="center">
+  <a href="https://giovanni247000.github.io/wach0ss-mind/">Sito</a> ·
+  <a href="docs/INSTALLAZIONE.md">Installazione</a> ·
+  <a href="docs/Wach0ss-Mind-Guida.pdf">Guida in PDF</a> ·
+  <a href="https://giovanni247000.github.io/wach0ss-mind/assistenza.html">Assistenza</a> ·
+  <a href="#english">English</a>
+</p>
+
+<p align="center"><a href="https://github.com/giovanni247000/wach0ss-mind/actions/workflows/prove.yml"><img src="https://github.com/giovanni247000/wach0ss-mind/actions/workflows/prove.yml/badge.svg" alt="Prove"></a></p>
+
+Qui c'è il **server**: un programma gratuito che gira su un Raspberry Pi, un mini PC o un vecchio portatile con Linux. Le persone che inviti lo usano dall'app per iPhone
+[Wach0ss - Mind](https://apps.apple.com/app/id6851924038), in arrivo sull'App Store. I file restano a casa tua: niente abbonamenti, niente pubblicità, niente servizi di altri in mezzo.
+
+## Installazione
+
+Un comando solo, nel terminale del computer Linux:
+
+```bash
+git clone https://github.com/giovanni247000/wach0ss-mind.git && sudo bash wach0ss-mind/install.sh
+```
+
+Dice che cosa sta per fare, aspetta la tua conferma e alla fine mostra un codice QR: inquadralo con l'app, scegli nome e password, e amministri il server.
+
+- **Che cosa serve**: Raspberry Pi 3, 4 o 5, oppure un PC, con Raspberry Pi OS, Debian o Ubuntu **a 64 bit**. Con un altro Linux si può usare [Docker](docs/INSTALLAZIONE.md#con-docker).
+- **L'app** vuole un iPhone con iOS 26.1 o successivo, cioè dall'iPhone 11 in poi.
+- **I file su un disco esterno**: aggiungi in fondo `--dati /mnt/disco/nass`, con il percorso del tuo disco. [Come prepararlo](docs/INSTALLAZIONE.md#un-disco-per-i-file).
+- **«git: command not found»**: prima `sudo apt update && sudo apt install -y git`.
+
+Per aggiornare, dalla stessa cartella:
+
+```bash
+git -C wach0ss-mind pull && sudo bash wach0ss-mind/install.sh
+```
+
+La [guida all'installazione](docs/INSTALLAZIONE.md) spiega anche come raggiungerlo da fuori casa, fare le copie di sicurezza, rimetterle, spostare i file, e che cosa fare se qualcosa non va.
+
+## Che cosa fa
+
+- **Un archivio, tante sistemazioni.** I file sono di tutti quelli che possono vederli, ma ognuno li tiene nelle proprie cartelle. Li tengono insieme le **classi**, che crea chi amministra:
+  cerchi «Fatture» e le trovi tutte, dovunque ciascuno le abbia messe.
+- **Permessi** persona per persona e classe per classe: solo guardare, aggiungere, modificare i propri o quelli di tutti, eliminare.
+- **Calendario condiviso** con classi proprie, inviti, ripetizioni e promemoria. Un impegno privato agli altri appare come «Occupato».
+- **Musica**: album, artisti e playlist dai brani dell'archivio, anche a telefono bloccato e senza rete.
+- **Su iPhone**: app File, menu Condividi, widget, Siri e Comandi Rapidi, scansioni, notifiche.
+- **Sul server**: anteprime di foto, video e PDF, cestino, copie di sicurezza e ripristino, pannello web per chi amministra, esportazione di tutto in cartelle normali.
+
+## Il comando `nass`
+
+Sul server si chiama `nass`. `nass aiuto` elenca tutto; questi sono i più usati:
+
+| | |
+|---|---|
+| `sudo nass stato` | È acceso? Indirizzi, spazio, ultima copia |
+| `sudo nass codice` | Il codice QR per la prima configurazione |
+| `sudo nass collega` | Il codice QR per collegare un altro iPhone |
+| `sudo nass invito nome-utente` | Un invito nuovo, anche per chi ha dimenticato la password |
+| `sudo nass copia /mnt/copia` | Copia di sicurezza su un altro disco |
+| `sudo nass esporta /mnt/copia/esportati` | Tutti i file in cartelle normali, con i loro nomi |
+
+## Com'è fatto
+
+Node.js e SQLite, senza nessuna libreria esterna; le anteprime le fanno ffmpeg, libvips e Poppler, installati con apt. Il traffico è sempre cifrato, e l'app riconosce il server dalla sua
+impronta. Le prove girano a ogni modifica su Ubuntu e Debian, x64 e arm64, e comprendono un'installazione intera.
+
+Per dargli un'occhiata senza installarlo, con Node 24.7 o successivo: parte un server con persone, file e appuntamenti inventati, e il suo pannello web.
+
+```bash
+git clone https://github.com/giovanni247000/wach0ss-mind.git
+cd wach0ss-mind/server && npm run prova
+```
+
+```bash
+cd wach0ss-mind/server && npm test
+```
+
+| | |
+|---|---|
+| `server/` | il programma, il pannello web, gli script di installazione e le prove |
+| `docs/API.md` | come parlano l'app e il server |
+| `docs/RICORRENZE.md` | le regole degli appuntamenti che si ripetono |
+| `site/` | le pagine di [giovanni247000.github.io/wach0ss-mind](https://giovanni247000.github.io/wach0ss-mind/) |
+
+## Licenza
+
+© 2026 Giovanni Rocco, tutti i diritti riservati. Il server si può scaricare, installare e usare gratis, a casa e al lavoro. Non si può ridistribuire, vendere o pubblicare modificato senza
+permesso. È offerto così com'è, senza garanzie: [LICENSE](LICENSE).
+
+## English
+
+Wach0ss - Mind is a file archive, a shared calendar and a music library for a home or a small office. This is the **server**, a free program for Linux; people use it from the iPhone app
+[Wach0ss - Mind](https://apps.apple.com/app/id6851924038), coming soon to the App Store. Files stay on your own computer: no subscriptions, no ads, no third-party services. The app,
+the server and the guide are in Italian. The app needs an iPhone with iOS 26.1 or later (iPhone 11 or newer).
+
+On a Raspberry Pi 3, 4 or 5, or on a PC, with 64-bit Raspberry Pi OS, Debian or Ubuntu:
+
+```bash
+git clone https://github.com/giovanni247000/wach0ss-mind.git && sudo bash wach0ss-mind/install.sh
+```
+
+It says what it is about to do, asks for your confirmation and, at the end, shows a QR code to scan with the app. To keep the files on another disk add `--dati /mnt/disk/nass`.
+
+[Support](https://giovanni247000.github.io/wach0ss-mind/assistenza.html) · [Privacy policy](https://giovanni247000.github.io/wach0ss-mind/privacy-en.html) ·
+© 2026 Giovanni Rocco, all rights reserved: free to install and use, not to redistribute. See [LICENSE](LICENSE).

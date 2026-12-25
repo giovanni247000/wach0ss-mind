@@ -1,0 +1,37 @@
+# Pubblica site/ su https://giovanni247000.github.io/wach0ss-mind/
+name: Sito
+
+on:
+  push:
+    branches: [main]
+    paths: ['site/**', docs/Wach0ss-Mind-Guida.pdf, .github/workflows/sito.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: sito
+  cancel-in-progress: false
+
+jobs:
+  pubblica:
+    # Con il repository privato le pagine non si possono pubblicare.
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.pagine.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: La guida da leggere sul telefono
+        run: cp docs/Wach0ss-Mind-Guida.pdf site/guida.pdf
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: pagine
+        uses: actions/deploy-pages@v5

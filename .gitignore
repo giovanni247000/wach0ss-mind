@@ -1,0 +1,9 @@
+# Il server di prova: archivio finto, ma con una chiave e un certificato
+server/dati-di-prova/
+
+# Le scelte di chi usa Docker
+.env
+compose.override.yaml
+
+node_modules/
+.DS_Store

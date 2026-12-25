@@ -1,0 +1,188 @@
+# Le prove del server, e un'installazione intera su computer veri: Ubuntu e Debian, come in docs/INSTALLAZIONE.md. Raspberry Pi OS è una Debian per arm64.
+name: Prove
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['site/**', README.md, LICENSE, .github/workflows/sito.yml]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prove-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  server:
+    name: Server, ${{ matrix.sistema }}
+    runs-on: ${{ matrix.su }}
+    container: ${{ matrix.dentro }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # Ogni sistema ha le sue versioni dei programmi per le anteprime.
+        include:
+          - { sistema: Ubuntu 24.04, su: ubuntu-24.04 }
+          - { sistema: Ubuntu 24.04 per arm64, su: ubuntu-24.04-arm }
+          - { sistema: Debian 12 per arm64, su: ubuntu-24.04-arm, dentro: 'debian:12' }
+          - { sistema: Debian 13 per arm64, su: ubuntu-24.04-arm, dentro: 'debian:13' }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: I programmi per le anteprime
+        run: |
+          sudo=$(command -v sudo || true)
+          $sudo apt-get update
+          $sudo apt-get install -y libvips-tools libheif-examples ffmpeg poppler-utils procps git
+          ! apt-cache show libheif-plugin-libde265 >/dev/null 2>&1 || $sudo apt-get install -y libheif-plugin-libde265
+      - name: Tipi
+        working-directory: server
+        run: npm install --no-package-lock --no-fund --no-audit && npm run typecheck
+      - name: Prove
+        working-directory: server
+        run: |
+          [ "$(id -u)" = 0 ] || exec npm test
+          # A chi può tutto certe prove non dicono nulla: servono i permessi di una persona qualunque.
+          useradd --create-home prova
+          install -d -o prova "$RUNNER_TEMP/prova"
+          chown -R prova: ..
+          # In un contenitore nessuno raccoglie i processi rimasti soli, e /tmp sparisce insieme a lui: qui si prova un computer vero.
+          apt-get install -y tini
+          exec tini -s -- setpriv --reuid prova --regid prova --init-groups env HOME=/home/prova TMPDIR="$RUNNER_TEMP/prova" npm test
+
+  ubuntu:
+    name: Installazione, ${{ matrix.su }} ${{ matrix.opzioni }}
+    runs-on: ${{ matrix.su }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { su: ubuntu-24.04, opzioni: --dati /mnt/disco-dati/nass }
+          - { su: ubuntu-24.04-arm, opzioni: --copia /mnt/disco-dati/copia }
+          - { su: ubuntu-26.04, opzioni: '' }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Un disco nuovo, come nella guida
+        if: matrix.opzioni != ''
+        run: |
+          sudo truncate -s 4G /var/disco.img
+          disco=$(sudo losetup --find --show --partscan /var/disco.img)
+          sudo parted --script "$disco" mklabel gpt mkpart nass ext4 0% 100%
+          sudo mkfs.ext4 -L nass "${disco}p1"
+          sudo udevadm settle
+          sudo mkdir -p /mnt/disco-dati
+          echo "UUID=$(sudo blkid -s UUID -o value "${disco}p1")  /mnt/disco-dati  ext4  defaults,noatime,nofail,x-systemd.device-timeout=30  0  2" | sudo tee -a /etc/fstab
+          sudo systemctl daemon-reload
+          sudo mount -a
+          findmnt /mnt/disco-dati
+      - name: Un computer in cui Node non c'è ancora
+        run: sudo rm -f /usr/local/bin/node /usr/bin/node
+      - name: Installa e prova
+        run: bash .github/prova-installazione.sh prima ${{ matrix.opzioni }}
+      - name: Toglie
+        run: bash .github/prova-installazione.sh dopo
+
+  debian:
+    name: Installazione, Debian ${{ matrix.debian }} su ${{ matrix.su }}
+    runs-on: ${{ matrix.su }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        debian: [12, 13]
+        su: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Accende il computer
+        run: |
+          docker build --build-arg DEBIAN=${{ matrix.debian }} --tag computer --file .github/computer.Dockerfile .github
+          docker run --detach --name computer --privileged --tmpfs /run --volume dati:/var/lib/nass --volume "$PWD:/sorgente:ro" computer
+          for _ in {1..30}; do docker exec computer systemctl is-system-running --wait && break; sleep 1; done || true
+          docker exec --user prova computer cp -R /sorgente /home/prova/wach0ss-mind
+          docker exec computer sh -c 'cat /etc/os-release; uname -m'
+      - name: Installa e prova
+        run: docker exec --user prova computer bash /home/prova/wach0ss-mind/.github/prova-installazione.sh prima
+      - name: Riavvia il computer
+        run: docker restart --time 90 computer && sleep 5
+      - name: Riparte da solo, poi toglie
+        run: docker exec --user prova computer bash /home/prova/wach0ss-mind/.github/prova-installazione.sh dopo
+
+  docker:
+    name: Con Docker, ${{ matrix.su }}
+    runs-on: ${{ matrix.su }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        su: [ubuntu-24.04, ubuntu-24.04-arm]
+    env:
+      LAVORO: /var/tmp/prova-mind
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Crea l'archivio e lo accende
+        working-directory: server/deploy
+        run: |
+          sudo install -d -o 1000 -g 1000 -m 700 /srv/disco/nass
+          printf 'NASS_DATI=/srv/disco/nass\nNASS_ADVERTISE=192.168.1.20:8443\nTZ=Europe/Rome\n' >.env
+          docker compose run --rm nass node src/cli.ts crea | tee crea.txt
+          grep -o 'NASS_SERVER_ID=.*' crea.txt >>.env
+          docker compose up -d
+          for _ in {1..60}; do docker compose exec -T nass nass stato && break; sleep 1; done
+      - name: Lo usa
+        run: |
+          mkdir -p "$LAVORO"
+          cp server/test/media-verticale.heic "$LAVORO/IMG_0001.heic"
+          codice=$(cd server/deploy && docker compose exec -T nass nass codice | sed -n 's/.*codice di configurazione  //p')
+          node .github/prova-uso.ts configura "$codice" "$LAVORO"
+      - name: Copia, ripristino e aggiornamento
+        working-directory: server/deploy
+        run: |
+          sudo install -d -o 1000 -g 1000 -m 700 /srv/copia
+          printf 'services:\n  nass:\n    volumes:\n      - /srv/copia:/copia\n' >compose.override.yaml
+          docker compose up -d
+          for _ in {1..60}; do docker compose exec -T nass nass stato && break; sleep 1; done
+          docker compose exec -T nass nass copia /copia
+          docker compose stop
+          # Come se il disco dei file fosse nuovo.
+          sudo mkdir /srv/rotto && sudo find /srv/disco/nass -mindepth 1 -maxdepth 1 -exec mv -t /srv/rotto {} +
+          docker compose run --rm nass node src/cli.ts ripristina /copia
+          docker compose up -d --build
+          for _ in {1..60}; do docker compose exec -T nass nass stato && break; sleep 1; done
+          node ../../.github/prova-uso.ts ritrova "$LAVORO"
+          docker compose ps
+      - name: Che cosa ha scritto
+        if: failure()
+        working-directory: server/deploy
+        run: docker compose logs
+
+  comando:
+    name: Il comando pubblico
+    # Con il repository privato non si può scaricare senza un accesso.
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Come nel README
+        run: |
+          cd "$HOME"
+          git clone https://github.com/giovanni247000/wach0ss-mind.git && sudo bash wach0ss-mind/install.sh
+          sudo nass stato
+      - name: E come si aggiorna
+        run: |
+          cd "$HOME"
+          git -C wach0ss-mind pull && sudo bash wach0ss-mind/install.sh
+          sudo nass stato

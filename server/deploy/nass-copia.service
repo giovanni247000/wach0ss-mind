@@ -1,0 +1,16 @@
+# La copia di sicurezza su un secondo disco, avviata ogni notte da nass-copia.timer. La imposta: install.sh --copia /mnt/copia
+# Per vedere com'è andata: systemctl status nass-copia
+
+[Unit]
+Description=Copia di sicurezza di Mind
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/nass/nass.env
+ExecStart=/usr/local/bin/nass copia ${NASS_COPIA}
+# Non deve rallentare nessuno.
+Nice=10
+IOSchedulingClass=idle
+ProtectSystem=full
+PrivateTmp=yes
+NoNewPrivileges=yes

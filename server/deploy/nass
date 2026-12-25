@@ -1,0 +1,45 @@
+#!/bin/bash
+# Il comando `nass`. Il lavoro lo fa src/cli.ts; qui si aggiungono i permessi, la configurazione e, per `ripristina`, lo spegnimento del server.
+set -euo pipefail
+
+config=/etc/nass/nass.env
+node=(/opt/nass/node/bin/node --disable-warning=ExperimentalWarning)
+cli=/opt/nass/src/cli.ts
+
+# L'aiuto lo può leggere chiunque.
+case ${1-} in
+  '' | aiuto | help | --help | -h | --version) exec "${node[@]}" "$cli" "$@" ;;
+esac
+
+if [ "$(id -u)" != 0 ]; then
+  command -v sudo >/dev/null || { echo 'Questo comando lo può dare solo root.' >&2; exit 77; }
+  exec sudo -- /usr/local/bin/nass "$@"
+fi
+[ -e "$config" ] || { echo "Non trovo $config: Mind è installato?" >&2; exit 78; }
+# Una voce già presente nell'ambiente vale più di quella del file.
+node+=("--env-file=$config")
+
+archive_id() { "${node[@]}" "$cli" stato --id 2>/dev/null || true; }
+
+# Il server si spegne, si rimette la copia e si riaccende. Con un solo argomento che non è un'opzione: tutto il resto lo spiega cli.ts.
+if [[ ${1-} == ripristina || ${1-} == restore ]] && [[ $# == 2 && $2 != -* ]]; then
+  data=$(sed -n 's/^NASS_DATA_DIR=//p' "$config")
+  before=$(archive_id)
+  echo 'Spengo il server.'
+  systemctl stop nass
+  trap 'echo "Riaccendo il server. Per controllare: nass stato"; systemctl start nass' EXIT
+
+  result=0
+  # Senza id: la copia può essere di un altro archivio, e in quel caso l'id giusto diventa il suo.
+  NASS_SERVER_ID='' "${node[@]}" "$cli" "$@" || result=$?
+  # Su un disco nuovo la cartella l'ha appena creata root.
+  [ ! -e "$data" ] || chown -R nass:nass "$data"
+  after=$(archive_id)
+  if [ -n "$after" ] && [ "$after" != "$before" ]; then
+    text=$(sed "s/^NASS_SERVER_ID=.*/NASS_SERVER_ID=$after/" "$config")
+    printf '%s\n' "$text" >"$config"
+  fi
+  exit "$result"
+fi
+
+exec "${node[@]}" "$cli" "$@"

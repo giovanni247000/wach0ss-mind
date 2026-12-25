@@ -1,0 +1,47 @@
+# Il servizio di Mind, scritto da install.sh: le modifiche fatte qui si perdono al prossimo aggiornamento.
+# Per aggiungere qualcosa di tuo: sudo systemctl edit nass
+
+[Unit]
+Description=Mind: file, calendario e musica
+# Il disco dei dati si aspetta, ma non si pretende: con RequiresMountsFor, se manca, il servizio non partirebbe nemmeno quando torna.
+# Così invece il server parte, spiega che non trova l'archivio, si ferma e ci riprova ogni dieci secondi.
+After=network.target @DISCO@
+StartLimitIntervalSec=0
+
+[Service]
+User=nass
+UMask=0077
+EnvironmentFile=/etc/nass/nass.env
+ExecStartPre=-+/opt/nass/deploy/annuncio.sh
+ExecStart=/opt/nass/node/bin/node --disable-warning=ExperimentalWarning /opt/nass/src/main.ts
+Restart=always
+RestartSec=10
+# Allo spegnimento si avvisa solo il server: ai programmi che sta usando pensa lui, e un'anteprima interrotta si rifà.
+KillMode=mixed
+# Se stava copiando il database, come ogni notte, prima finisce: con un disco lento ci vuole un po'.
+TimeoutStopSec=60
+# Se la memoria finisce si ferma il programma che la sta usando, per esempio ffmpeg, e non tutto il servizio.
+OOMPolicy=continue
+
+# Può scrivere solo nella cartella dei dati. Il trattino: se la cartella non c'è ancora non è un errore.
+ProtectSystem=strict
+ReadWritePaths=-@DATI@
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+# AF_NETLINK serve a leggere gli indirizzi del computer. Niente MemoryDenyWriteExecute: Node genera codice mentre gira.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+# L'unico permesso in più: usare una porta sotto la 1024, per chi vuole la 443.
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+
+[Install]
+WantedBy=multi-user.target

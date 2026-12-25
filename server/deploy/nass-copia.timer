@@ -1,0 +1,13 @@
+# Quando fare la copia di sicurezza: dopo le pulizie notturne del server, che cominciano verso le tre e mezza.
+
+[Unit]
+Description=Copia di sicurezza di Mind, ogni notte
+
+[Timer]
+OnCalendar=*-*-* 04:30
+RandomizedDelaySec=10min
+# Se a quell'ora il computer era spento, appena si riaccende.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

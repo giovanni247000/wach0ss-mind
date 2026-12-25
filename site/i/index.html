@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>Invito a Wach0ss - Mind</title>
+  <meta name="description" content="Apri l’invito a un server di Mind.">
+  <meta name="theme-color" content="#0a5a62">
+  <meta name="robots" content="noindex">
+  <script src="invito.js" defer></script>
+  <link rel="icon" href="../icona.png">
+  <link rel="stylesheet" href="../stile.css">
+</head>
+<body>
+  <div class="pagina">
+    <header><img src="../icona.png" alt="" width="52" height="52"><div><strong>Wach0ss - Mind</strong><span>File, calendario e musica sul tuo server</span></div></header>
+    <nav aria-label="Pagine">
+      <a href="../index.html">Mind</a>
+      <a href="../server.html">Server</a>
+      <a href="../assistenza.html">Assistenza</a>
+      <a href="../privacy.html">Privacy</a>
+    </nav>
+    <main>
+      <div id="valido" hidden>
+        <h1>Sei tra le persone invitate su “<span id="nome"></span>”</h1>
+        <p class="guida">È un archivio con file, calendario e musica, a cui accedi con l'app Wach0ss - Mind per iPhone.</p>
+        <ol class="passi">
+          <li>
+            <h2>Installa l'app</h2>
+            <p>Si chiama Wach0ss - Mind ed è gratuita.</p>
+            <p><a class="pulsante secondario" id="store" href="https://apps.apple.com/app/id6851924038">Apri l'App Store</a></p>
+          </li>
+          <li>
+            <h2>Apri l'invito</h2>
+            <p>Torna su questa pagina dall'iPhone e tocca qui: scegli una password e sei dentro.</p>
+            <p><a class="pulsante" id="apri" href="#">Apri l'invito</a></p>
+          </li>
+        </ol>
+        <p>Non succede nulla? <button class="pulsante secondario" id="copia" type="button">Copia l'invito</button></p>
+        <p>Poi apri Mind, tocca “Ho un invito” e “Incolla”.</p>
+        <p class="dato">Il server risponde a <code id="indirizzo"></code>. Se non conosci chi ti ha mandato questo invito, non aprirlo.</p>
+      </div>
+      <div id="rotto">
+        <h1>Qui non riesco a leggere l'invito</h1>
+        <p class="guida">Copia tutto il messaggio che hai ricevuto, apri Mind, tocca “Ho un invito” e poi “Incolla”. Se non basta, forse è stato tagliato: chiedi a chi te l'ha mandato di inviarlo di nuovo, tutto intero.</p>
+      </div>
+    </main>
+    <footer>Questo sito non usa cookie, statistiche né contenuti di altri siti.</footer>
+  </div>
+</body>
+</html>

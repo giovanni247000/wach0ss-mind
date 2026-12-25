@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>Assistenza di Wach0ss - Mind</title>
+  <meta name="description" content="Risposte ai problemi più comuni e come contattarci.">
+  <meta name="theme-color" content="#0a5a62">
+  <link rel="icon" href="icona.png">
+  <link rel="stylesheet" href="stile.css">
+</head>
+<body>
+  <div class="pagina">
+    <header><img src="icona.png" alt="" width="52" height="52"><div><strong>Wach0ss - Mind</strong><span>File, calendario e musica sul tuo server</span></div></header>
+    <nav aria-label="Pagine">
+      <a href="index.html">Mind</a>
+      <a href="server.html">Server</a>
+      <a href="assistenza.html" aria-current="page">Assistenza</a>
+      <a href="privacy.html">Privacy</a>
+    </nav>
+    <main>
+      <h1>Assistenza</h1>
+      <p class="guida">Le risposte ai problemi più comuni. Se non trovi la tua, scrivici.</p>
+
+      <h2>Collegarsi</h2>
+      <details>
+        <summary>L'app dice “Non raggiungibile”</summary>
+        <ul>
+          <li>L'iPhone è nella stessa rete Wi-Fi del server? Da fuori casa serve un accesso esterno, che imposta chi gestisce il server.</li>
+          <li>In Impostazioni › Privacy e sicurezza › Rete locale, Wach0ss - Mind deve essere attivo.</li>
+          <li>Il server è acceso? Chi lo gestisce può controllare con il comando <code>nass stato</code>.</li>
+        </ul>
+      </details>
+      <details>
+        <summary>“Risponde un server con un certificato diverso”</summary>
+        <p>A quell'indirizzo c'è un altro dispositivo, oppure il server è stato reinstallato da zero. Mind non manda nulla e non permette di continuare. Se il server è stato reinstallato, esci dall'account e inquadra il nuovo codice QR di chi lo gestisce.</p>
+      </details>
+      <details>
+        <summary>Ho dimenticato la password</summary>
+        <p>Chiedi un nuovo invito a chi gestisce il server: aprendolo scegli una password nuova e ritrovi tutto com'era. Se il server lo gestisci tu, scrivi <code>nass invito tuonome</code> nel terminale del server.</p>
+      </details>
+      <details>
+        <summary>L'invito non funziona</summary>
+        <p>Un invito dura 7 giorni e si usa una volta sola. Se è scaduto chiedine un altro. Se il collegamento non si apre, copia tutto il messaggio, apri Mind, tocca “Ho un invito” e poi “Incolla”.</p>
+      </details>
+      <details>
+        <summary>Ho cambiato iPhone</summary>
+        <p>Installa Wach0ss - Mind: se hai ripristinato un backup trovi già il server e devi solo scrivere la password. Altrimenti, sul vecchio telefono, apri Altro, tocca il tuo nome in cima, poi “Collega un altro dispositivo”, e inquadra il codice.</p>
+      </details>
+
+      <h2>File e permessi</h2>
+      <details>
+        <summary>Non vedo un file che un'altra persona ha caricato</summary>
+        <p>Dipende dalla classe che gli è stata data e dai permessi che hai su quella classe. Li decide chi amministra il server.</p>
+      </details>
+      <details>
+        <summary>Ho eliminato un file per sbaglio</summary>
+        <p>È nel cestino, di solito per 30 giorni: File › Cestino › Ripristina. Torna dov'era, per tutti.</p>
+      </details>
+      <details>
+        <summary>Dove finiscono i file copiati dall'app File?</summary>
+        <p>In Mind, con le classi automatiche della cartella in cui li hai messi. Se la cartella non ne ha, li trovi in “Da classificare”.</p>
+      </details>
+
+      <h2>Contenuti e persone</h2>
+      <details>
+        <summary>Ho trovato qualcosa che non dovrebbe esserci</summary>
+        <p>Nel menu di un file o di una playlist, o in fondo a un appuntamento, tocca “Segnala a chi amministra” e scegli il motivo. Chi gestisce il server lo legge e può eliminare ciò che hai segnalato, o togliere l'accesso a chi l'ha messo. In Mind entra soltanto chi ha ricevuto un invito: non c'è niente di pubblico.</p>
+      </details>
+      <details>
+        <summary>Come elimino il mio account?</summary>
+        <p>In Altro tocca il tuo nome, in cima, poi “Elimina account”. Che cosa sparisce subito e che cosa resta nelle copie lo spiega la pagina <a href="privacy.html#eliminare">Privacy</a>.</p>
+      </details>
+
+      <h2>Che cosa non fa</h2>
+      <p>Notifiche push (gli inviti arrivano quando l'app si aggiorna), sincronizzazione con il Calendario dell'iPhone, CarPlay, Apple Watch e un'interfaccia pensata per iPad.</p>
+
+      <h2>Scrivici</h2>
+      <p>Racconta che cosa stavi facendo e quale messaggio hai visto. Non mandare password, codici di invito né il codice QR del tuo server.</p>
+      <p><a class="pulsante" href="mailto:giovanni.rocco83@gmail.com?subject=Assistenza%20Mind">Scrivi all'assistenza</a></p>
+      <p>L'indirizzo è <a href="mailto:giovanni.rocco83@gmail.com">giovanni.rocco83@gmail.com</a>.</p>
+      <p lang="en">Need help in English? Write to the same address. The <a href="privacy-en.html" hreflang="en">privacy policy</a> is available in English too.</p>
+    </main>
+    <footer>Questo sito non usa cookie, statistiche né contenuti di altri siti.</footer>
+  </div>
+</body>
+</html>

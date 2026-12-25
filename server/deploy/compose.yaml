@@ -1,0 +1,36 @@
+# Mind con Docker. Le voci da scegliere vanno nel file .env, qui accanto. Tutto il resto si cambia in compose.override.yaml, che Docker aggiunge a questo:
+# gli aggiornamenti riscrivono solo questo file.
+#
+#   NASS_DATI=/mnt/disco/nass             la cartella dei file su questo computer
+#   NASS_ADVERTISE=192.168.1.20:8443      l'indirizzo di questo computer: da dentro il contenitore il server non può scoprirlo
+#   NASS_SERVER_ID=                       l'id che scrive il comando qui sotto
+#   TZ=Europe/Zurich                      il fuso orario, se non è quello dell'Italia: un contenitore non lo sa da solo, e molte foto non lo dicono
+#
+# La prima volta, dalla cartella server/deploy:
+#
+#   sudo install -d -o 1000 -g 1000 -m 700 /mnt/disco/nass
+#   docker compose run --rm nass node src/cli.ts crea
+#   docker compose up -d
+#   docker compose exec nass nass codice
+name: nass
+services:
+  nass:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: nass
+    restart: unless-stopped
+    init: true
+    # Se allo spegnimento sta copiando il database, come ogni notte, prima finisce.
+    stop_grace_period: 60s
+    ports:
+      - "8443:8443"
+    environment:
+      NASS_SERVER_ID: ${NASS_SERVER_ID:-}
+      NASS_ADVERTISE: ${NASS_ADVERTISE:?Scrivi NASS_ADVERTISE nel file .env}
+      NASS_SITE_URL: ${NASS_SITE_URL:-https://giovanni247000.github.io/wach0ss-mind}
+      TZ: ${TZ:-Europe/Rome}
+    volumes:
+      - ${NASS_DATI:?Scrivi NASS_DATI nel file .env}:/dati
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
