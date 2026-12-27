@@ -15,7 +15,7 @@
 <p align="center"><a href="https://github.com/giovanni247000/wach0ss-mind/actions/workflows/prove.yml"><img src="https://github.com/giovanni247000/wach0ss-mind/actions/workflows/prove.yml/badge.svg" alt="Prove"></a></p>
 
 Qui c'è il **server**: un programma gratuito che gira su un Raspberry Pi, un mini PC o un vecchio portatile con Linux. Le persone che inviti lo usano dal computer, con il browser, e
-dall'app per iPhone [Wach0ss - Mind](https://apps.apple.com/app/id6851924038), in arrivo sull'App Store. I file restano a casa tua: niente abbonamenti, niente pubblicità, niente servizi di
+dall'app per iPhone [Wach0ss - Mind](https://apps.apple.com/app/id6851924038), gratis sull'App Store. I file restano a casa tua: niente abbonamenti, niente pubblicità, niente servizi di
 altri in mezzo.
 
 ## Installazione
@@ -98,7 +98,7 @@ permesso. È offerto così com'è, senza garanzie: [LICENSE](LICENSE).
 ## English
 
 Wach0ss - Mind is a file archive, a shared calendar and a music library for a home or a small office. This is the **server**, a free program for Linux; people use it from any computer's web browser and
-from the iPhone app [Wach0ss - Mind](https://apps.apple.com/app/id6851924038), coming soon to the App Store. Files stay on your own computer: no subscriptions, no ads, no third-party
+from the iPhone app [Wach0ss - Mind](https://apps.apple.com/app/id6851924038), free on the App Store. Files stay on your own computer: no subscriptions, no ads, no third-party
 services. The app, the web page, the server and the guide are in Italian. The app needs an iPhone with iOS 26.1 or later (iPhone 11 or newer).
 
 On a Raspberry Pi 3, 4 or 5, or on a PC, with 64-bit Raspberry Pi OS, Debian or Ubuntu:
