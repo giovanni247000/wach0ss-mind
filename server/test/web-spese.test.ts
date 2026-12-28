@@ -97,7 +97,7 @@ test('una spesa: si segna, si dice chi ha contribuito, si ritrova nei totali, si
   assert.ok(said().includes('In parti uguali: 33,33 € a testa.'));
   press('Aggiungi', dialog()!);
   await shows('2 movimenti');
-  const [{ body }] = writes() as [{ body: any }];
+  const { body } = writes()[0] as { body: any };
   assert.deepEqual([body.amount, body.class_id, body.date, body.repeat, body.people], [10000, house, '2026-12-28', null, [anna.id, marco.id, sofia.id].sort()]);
   // 100 in tre, più i 50 di Marco.
   assert.ok(flat(text()).includes('150,00 €') && text().includes('Per persona') && text().includes('Ogni importo è diviso in parti uguali'));

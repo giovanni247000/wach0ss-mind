@@ -42,16 +42,16 @@ eliminate() {
 }
 # Ciò che è cambiato dall'inizio della prova e ha a che fare con Mind, nel nome o in ciò che c'è scritto. Le copie che si è fatta la prova, e la cartella da cui parte, non contano.
 # Il testo arriva a bash da fuori: sulla riga di comando finirebbe nel registro, e si troverebbe da solo.
-traces() {
+traces() (
+  cd /
   sudo bash -s <<'END'
-cd /
 since=(-newercm /var/tmp/prova-mind/inizio)
-skip=(-path /var/tmp/prova-mind -o -path /mnt/disco-dati/copia -o -path /home/runner/work -o -path /var/lib/docker -o -path /var/lib/containerd)
+skip=(-path /var/tmp/prova-mind -o -path /mnt/disco-dati/copia -o -path /home/runner/work -o -path /run/udev -o -path /var/lib/docker -o -path /var/lib/containerd)
 find /etc /var /opt /run /mnt /root /home /tmp /usr/local \( "${skip[@]}" \) -prune -o "${since[@]}" \( -iname '*nass*' -o -iname '*mind*' \) ! -path /var/lib/nass -print
 find /etc /var/log /var/lib/systemd /usr/local "${since[@]}" -type f -size -50M -exec grep -lIwE 'nass|Mind' {} +
-journalctl --quiet --no-pager --output cat --unit 'nass*'
+journalctl --quiet --no-pager --output cat --unit 'nass*' 2>/dev/null || true # se non ce n'è nessuno dà errore
 END
-}
+)
 
 # Chi ha già Mind, dalla prima versione uscita in poi: git pull, e di nuovo install.sh.
 upgrade() {
@@ -86,7 +86,12 @@ upgrade() {
   fi
 
   title 'Si torna a quella di prima, e poi di nuovo a questa'
-  sudo /opt/nass/precedente/deploy/install.sh </dev/null
+  if ! sudo /opt/nass/precedente/deploy/install.sh </dev/null 2>&1 | tee "$WORK/installazione.log"; then
+    # Quella nuova ha cambiato il database: con il comando che lo script ha scritto si rimette quello di prima.
+    said 'il database è ancora quello della più nuova'
+    eval "$(grep -E '^ *sudo nass ripristina ' "$WORK/installazione.log")"
+    wait_for_it
+  fi
   [ "$(nass --version)" = "$before" ] || fail 'la versione non è quella di prima'
   use ritrova "$WORK/file"
   sudo bash "$WORK/mind/install.sh" </dev/null
@@ -220,11 +225,12 @@ after() {
 
   title 'Eliminato tutto: di Mind non resta traccia'
   eliminate n
+  # Subito: anche i comandi che seguono finiscono nel registro, con i nomi che cercano.
+  traces | tee "$WORK/tracce.txt"
+  [ ! -s "$WORK/tracce.txt" ] || fail 'ha lasciato delle tracce'
   if sudo test -e "$data/nass.db" || [ -e /etc/nass ] || [ -e /opt/nass ] || id nass 2>/dev/null; then fail 'è rimasto qualcosa'; fi
   command -v curl >/dev/null || fail 'ha tolto anche un programma di base'
   if [ -e /.dockerenv ] && command -v ffmpeg; then fail 'ha lasciato i programmi che aveva installato'; fi
-  traces | tee "$WORK/tracce.txt"
-  [ ! -s "$WORK/tracce.txt" ] || fail 'ha lasciato delle tracce'
 
   if [ ! -e /.dockerenv ]; then
     title 'Ciò che elimina non si può recuperare'
