@@ -81,7 +81,7 @@ export class Bench {
     await until('l\'importazione finisce', async () => {
       last = (await this.anna.ok(200, 'GET', '/admin/disks/pulse')).import;
       return last && !['counting', 'running'].includes(last.state);
-    }, 30_000);
+    }, 120_000); // Un computer condiviso e carico ci mette dieci volte tanto.
     return last!;
   }
 
