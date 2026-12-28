@@ -197,7 +197,7 @@ Poi in `/etc/nass/nass.env` togli il `#` davanti a `NASS_TLS_CERT` e `NASS_TLS_K
 ### Un tunnel di Cloudflare
 
 Per chi ha già un dominio su Cloudflare: sul router non si apre nulla, e sugli iPhone non si installa altro. La pagina di accesso però la vede chiunque, e ciò che passa si apre sui computer di Cloudflare,
-quindi in teoria lo possono leggere. Inoltre i piani normali [non sono pensati](https://www.cloudflare.com/service-specific-terms-application-services/) per film, musica e grandi quantità di file: se
+quindi in teoria lo possono leggere: dillo anche a chi inviti. Inoltre i piani normali [non sono pensati](https://www.cloudflare.com/service-specific-terms-application-services/) per film, musica e grandi quantità di file: se
 ne passano molti, Cloudflare può limitarli.
 
 1. Sul server installa [`cloudflared`](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/), e accedi con `cloudflared tunnel login`.

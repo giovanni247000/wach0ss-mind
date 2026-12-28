@@ -58,6 +58,7 @@ La [guida all'installazione](docs/INSTALLAZIONE.md) spiega anche come raggiunger
 - **Spese e abbonamenti**: chi ha speso, chi ha contribuito e quanto tocca a ciascuno, i totali del mese e dell'anno, i prossimi rinnovi con un avviso sull'iPhone. Chi le vede lo sceglie chi amministra, classe per classe.
 - **Musica**: album, artisti e playlist dai brani dell'archivio, anche a telefono bloccato e senza rete.
 - **Dal computer**, nel browser: lo stesso archivio, lo stesso calendario, le stesse spese, la stessa musica. I file e le cartelle si trascinano dentro, e si scaricano anche tutti insieme.
+  Ognuno può scegliere un tema con il suo sfondo.
 - **Su iPhone**: app File, menu Condividi, widget, Siri e Comandi Rapidi, scansioni, notifiche.
 - **Dischi**: chi amministra li gestisce dal browser. Li prepara, li collega e li scollega, ci sposta i file di Mind, ci fa una copia di sicurezza ogni notte, o ne importa il contenuto.
 - **Sul server**: anteprime di foto, video e PDF, cestino, ripristino delle copie, esportazione di tutto in cartelle normali.
