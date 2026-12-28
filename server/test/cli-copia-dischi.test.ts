@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert';
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { objectPath, Refusal, type Trouble } from '../src/backup.ts';
@@ -31,7 +31,7 @@ async function stepsOf(nass: Nass, copy: string, onCheck: (time: number) => void
 }
 
 /** Cambia un file senza cambiarne la dimensione, come un disco difettoso. */
-const spoil = (path: string): void => writeFileSync(path, Buffer.alloc(statSync(path).size, 'x'));
+const spoil = (path: string): void => writeFileSync(path, readFileSync(path).map((byte) => ~byte));
 
 test('la prima copia si rilegge tutta, e ciò che il disco non ha conservato si copia di nuovo', async (t) => {
   const { nass, copy } = await archive(t);
