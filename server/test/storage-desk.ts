@@ -160,6 +160,7 @@ export async function another(mind: Desk): Promise<{ id: string; disk: FakeDisk 
 export function empty({ computer, files }: Desk): void {
   computer.nass.ctx.db.run('DELETE FROM files');
   computer.nass.ctx.db.run('DELETE FROM events');
+  computer.nass.ctx.db.run('DELETE FROM expenses');
   fs.rmSync(computer.at('/var/lib/nass/objects'), { recursive: true });
   fs.mkdirSync(computer.at('/var/lib/nass/objects'));
   files.clear();

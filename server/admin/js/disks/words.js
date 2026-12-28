@@ -241,7 +241,7 @@ export function whyNot(reason, { disk = null, use = null } = {}) {
     case 'nothing': return 'Qui non c\'è niente da aprire.';
     case 'folder': return 'La cartella con i file di Mind ha un nome che da qui non si può usare: la guida spiega come fare dal terminale.';
     case 'newer': return 'Questi file vengono da una versione più nuova di Mind: prima aggiorna questo, poi riprova.';
-    case 'not_empty': return 'In questo Mind ci sono già dei file, degli appuntamenti o delle playlist, e non si possono unire a quelli di un altro.';
+    case 'not_empty': return 'In questo Mind ci sono già dei file, degli appuntamenti, delle playlist o delle spese, e non si possono unire a quelli di un altro.';
     case 'previous': return 'Prima di spostare ancora i file elimina quelli di prima, o togli il loro avviso: è qui sotto, in “I file di Mind”.';
     case 'unseen': return 'Non ho ancora finito di guardare che cosa contiene. Riprova tra qualche secondo.';
     case 'replug': return `Per cancellarl${end}, staccal${end} e riattaccal${end}: così ho la certezza che è proprio quest${end}.`;

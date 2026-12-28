@@ -193,7 +193,7 @@ export class Desk {
 
 /** Quanto ha dentro Mind, cestino compreso. */
 export const held = (ctx: Ctx): Held =>
-  ctx.db.get<Held & object>('SELECT count(*) AS files, coalesce(sum(size), 0) AS bytes, (SELECT count(*) FROM events) + (SELECT count(*) FROM playlists) AS others FROM files')!;
+  ctx.db.get<Held & object>('SELECT count(*) AS files, coalesce(sum(size), 0) AS bytes, (SELECT count(*) FROM events) + (SELECT count(*) FROM playlists) + (SELECT count(*) FROM expenses) AS others FROM files')!;
 
 /** I dischi collegati, con il numero che cambia ogni volta che se ne attacca uno; null dove non si può sapere. */
 function plugged(): string | null {

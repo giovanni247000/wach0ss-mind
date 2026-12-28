@@ -753,7 +753,7 @@ type NoDisks = Common & {
         | "broken";              // c'è, e non risponde come dovrebbe
 };
 type Common = {
-  held: { files: number; bytes: number; others: number };       // quanto c'è in Mind, cestino compreso; `others`: appuntamenti e playlist
+  held: { files: number; bytes: number; others: number };       // quanto c'è in Mind, cestino compreso; `others`: appuntamenti, playlist e spese
   read_only: boolean;                                           // il disco con i file di Mind ha dato un errore, e il sistema lascia solo leggere
   error_at: number | null;                                      // quando quel disco ha dato l'ultimo errore, se è successo da meno di 30 giorni
   copy: Copy | null;                                            // l'ultima copia di sicurezza, 12.2
@@ -818,7 +818,7 @@ type DiskFolder = {
     prima restano dov'erano (`previous`).
   - `as: "backup"`: ci fa la copia di sicurezza, subito e poi ogni notte.
   - `as: "adopt"`: passa ai file di un altro Mind che stanno già lì (`contents.mind`), per esempio dopo aver rifatto la scheda SD. Solo se in questo non c'è ancora nulla: né file, né
-    appuntamenti, né playlist. `erase` è `false`.
+    appuntamenti, né playlist, né spese. `erase` è `false`.
   - `erase: true`: prima cancella tutto. Serve se lo dice `can.archive` o `can.backup`, e si può chiedere se `can.erase` lo permette. Se ci sono dati di Mind vuole anche `lose_mind_data: true`.
 - `POST /admin/disks/{id}/eject`: quando risponde, il disco si può staccare. Vale anche per quello delle copie: appena lo si riattacca si usa di nuovo.
 - `POST /admin/disks/backup/run` `{accept_removed?, password?}`: si segue in `copy`, non in `job`. Se in Mind manca più di metà di ciò che la copia contiene finisce con `many_removed`; con
@@ -919,7 +919,7 @@ I `code` di un `Reason`, con ciò che portano con sé:
 | `too_small` | non basta: `needed`, `room` |
 | `format` | in quel formato (`format`) da qui non si può usare |
 | `nothing` | non c'è niente da aprire, o non c'è l'archivio che si voleva |
-| `folder` `newer` `not_empty` | non si passa a quell'archivio: la sua cartella ha un nome che da qui non si può usare, viene da una versione più nuova, o questo Mind ha già dei file, degli appuntamenti o delle playlist |
+| `folder` `newer` `not_empty` | non si passa a quell'archivio: la sua cartella ha un nome che da qui non si può usare, viene da una versione più nuova, o questo Mind ha già dei file, degli appuntamenti, delle playlist o delle spese |
 | `unseen` | non ha ancora finito di guardare che cosa contiene |
 | `replug` | contiene qualcosa, ed è collegato da più di un quarto d'ora: prima di cancellarlo va staccato e riattaccato, così è sicuro quale sia |
 | `internal` | sta dentro il computer: da qui non si stacca, e se contiene qualcosa non si cancella |

@@ -130,7 +130,7 @@ export function peek<T>(path: string, read: (db: DatabaseSync) => T): T {
   }
 }
 
-const count = (db: DatabaseSync, table: 'files' | 'users' | 'events' | 'playlists'): number => db.prepare(`SELECT count(*) AS n FROM ${table}`).get()!['n'] as number;
+const count = (db: DatabaseSync, table: 'files' | 'users' | 'events' | 'playlists' | 'expenses'): number => db.prepare(`SELECT count(*) AS n FROM ${table}`).get()!['n'] as number;
 
 /** Un'impostazione scritta come testo; '' se manca. */
 export function setting(db: DatabaseSync, key: string): string {
@@ -530,7 +530,7 @@ function checkRoom(dataDir: string, isWhole: boolean): void {
   asOwner(dataDir, () => {
     const db = new DatabaseSync(path, { timeout: 0 });
     try {
-      const [users, files, ...others] = (['users', 'files', 'events', 'playlists'] as const).map((table) => ifHealthy(() => count(db, table)) ?? 0) as [number, number, ...number[]];
+      const [users, files, ...others] = (['users', 'files', 'events', 'playlists', 'expenses'] as const).map((table) => ifHealthy(() => count(db, table)) ?? 0) as [number, number, ...number[]];
       if (isWhole && (users > 1 || files || others.some(Boolean))) throw new Refusal(`In ${dataDir} c'è già un archivio, con ${users} ${users === 1 ? 'utente' : 'utenti'} e ${files} file. Non lo tocco: per metterne un altro sposta prima quella cartella.`);
       // Riesce solo se nessun altro programma ha aperto il database.
       ifHealthy(() => db.exec('PRAGMA journal_mode = DELETE'));

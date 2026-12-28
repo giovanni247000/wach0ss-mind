@@ -362,7 +362,8 @@ const stateOf = (db: DatabaseSync): string =>
 
 /** In questo archivio nessuno ha ancora messo nulla. */
 export const isEmpty = (folder: string): boolean =>
-  !objectNames(folder).length && !peek(join(folder, 'nass.db'), (db) => Number(db.prepare('SELECT (SELECT count(*) FROM files) + (SELECT count(*) FROM events) + (SELECT count(*) FROM playlists) AS n').get()!['n']));
+  !objectNames(folder).length
+  && !peek(join(folder, 'nass.db'), (db) => ['files', 'events', 'playlists', 'expenses'].some((table) => db.prepare(`SELECT 1 FROM ${table} LIMIT 1`).get()));
 
 /** L'archivio è questo: via i biglietti di quando non lo era ancora, o non lo era più. */
 export async function settleIn(folder: string): Promise<void> {

@@ -128,17 +128,19 @@ test('ripristinare non sovrascrive mai un archivio, e vuole il server spento', a
   assert.match(out, new RegExp(`NASS_SERVER_ID=${nass.ctx.settings.get('server_id')}`));
   assert.equal((await wake(t, dir)).ctx.tls!.fingerprint, nass.ctx.tls!.fingerprint, 'il certificato è quello della copia, non quello appena creato');
 
-  // Chi si è già configurato, per scegliere i dischi dal browser, non ha ancora nulla da perdere; chi ha scritto anche solo un appuntamento sì.
-  const [blank, used] = [join(home, 'configurato'), join(home, 'usato')];
-  for (const folder of [blank, used]) {
+  // Chi si è già configurato, per scegliere i dischi dal browser, non ha ancora nulla da perdere; chi ha scritto anche solo una spesa sì.
+  const [blank, used, spent] = ['configurato', 'usato', 'speso'].map((name) => join(home, name)) as [string, string, string];
+  for (const folder of [blank, used, spent]) {
     await expect(0, /creato l'archivio/, ['crea'], { NASS_DATA_DIR: folder });
     const young = await wake(t, folder);
     const boss = young.user('capo', { role: 'admin' });
     if (folder === used) await boss.ok(201, 'POST', '/playlists', { name: 'Estate' });
+    const costs = young.klass('expenses', 'Casa', { [boss.id]: 'va**' });
+    if (folder === spent) await boss.ok(201, 'POST', '/expenses', { title: 'Luce', class_id: costs, amount: 4990, currency: 'CHF', date: '2026-12-28' });
     await young.app.close();
   }
   assert.equal((await restoreArchive(copy, blank)).files, 5);
-  await refuses(restoreArchive(copy, used), /c'è già un archivio, con 1 utente e 0 file/);
+  for (const folder of [used, spent]) await refuses(restoreArchive(copy, folder), /c'è già un archivio, con 1 utente e 0 file/);
 
   const newer = join(home, 'futura');
   cpSync(copy, newer, { recursive: true });

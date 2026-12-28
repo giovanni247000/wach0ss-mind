@@ -470,6 +470,20 @@ test('passando ai file di un altro Mind non resta indietro nulla di ciò che è 
   mind.is('failed', { code: 'not_empty' });
   assert.equal(held(computer.nass.ctx).others, 1);
 
+  // E per una spesa.
+  await mind.helper.answer({ op: 'dismiss' });
+  empty(mind);
+  const costs = computer.nass.klass('expenses', 'Casa', { [mind.anna.id]: 'va**' });
+  mind.works(watching(async (step) => {
+    if (step !== 'try') return;
+    const { status } = await computer.nass.login(mind.anna.id).post('/expenses', { title: 'Luce', class_id: costs, amount: 4990, currency: 'CHF', date: '2026-12-28' });
+    assert.equal(status, 201);
+  }));
+  await mind.use('PRIMO1', 'adopt', mine);
+  await computer.rest();
+  mind.is('failed', { code: 'not_empty' });
+  assert.equal(held(computer.nass.ctx).others, 1);
+
   // E se non è arrivato nulla ci si passa.
   await mind.helper.answer({ op: 'dismiss' });
   empty(mind);
