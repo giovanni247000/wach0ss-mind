@@ -94,6 +94,17 @@ test('i dischi che servono ad altro non si toccano e non si guardano', async (t)
   assert.equal(label.parts.length, 1);
 });
 
+test('un disco aperto dal desktop resta libero, in /media come in /run/media, dove lo aprono i sistemi più nuovi', async (t) => {
+  // «nessuno» non è una persona di questo computer: lì l'ha collegato chi amministra.
+  for (const [place, uses] of [['/media/anna/FOTO', []], ['/run/media/anna/FOTO', []], ['/run/media/nessuno/FOTO', ['other']]] as const) {
+    const computer = await fakeComputer(t);
+    const stick = computer.plug({ kernel: 'sda', size: 64e9 }, [{ fstype: 'exfat', uuid: '5E1F-9AB0' }]);
+    computer.mount(stick.parts[0]!, place);
+    const { disks } = await settled(await start(computer));
+    assert.deepEqual([disks[1]!.uses, disks[1]!.can.eject.ok], [uses, !uses.length], place);
+  }
+});
+
 test('un disco di Windows, anche dove manca il programma che lo apre', async (t) => {
   const files = { 'Windows/System32/a.dll': '', 'Documenti/b': '', 'Foto/c': '', 'Film/d': '' };
   const seen = async (hasProgram: boolean) => {

@@ -14,12 +14,16 @@ on:
       - .github/prova-dischi.*
       - .github/workflows/prova-dischi.yml
   workflow_dispatch:
+    inputs:
+      storia:
+        description: Una storia sola, per esempio desktop. Se è vuoto si provano tutte.
+        default: ''
 
 permissions:
   contents: read
 
 concurrency:
-  group: prova-dischi-${{ github.ref }}
+  group: prova-dischi-${{ github.ref }}-${{ inputs.storia }}
   cancel-in-progress: true
 
 defaults:
@@ -35,14 +39,15 @@ jobs:
       fail-fast: false
       matrix:
         # Le storie sono in prova-dischi.ts.
-        storia: [sposta, amano, desktop, contenuti, importa, copia, comandi, togli, interrotto, strappi, rovinato, torna]
+        storia: ${{ fromJSON(inputs.storia && format('["{0}"]', inputs.storia) || '["sposta", "amano", "desktop", "contenuti", "importa", "copia", "comandi", "togli", "interrotto", "strappi", "rovinato", "torna"]') }}
         sistema: [debian-12, debian-13, ubuntu-24.04, ubuntu-26.04]
-        include:
-          - { storia: sposta, sistema: ubuntu-22.04 }
-          - { storia: copia, sistema: ubuntu-22.04 }
+        include: ${{ fromJSON(inputs.storia && '[]' || '[{"storia":"sposta","sistema":"ubuntu-22.04"}, {"storia":"copia","sistema":"ubuntu-22.04"}]') }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - run: bash .github/prova-dischi.sh ${{ matrix.sistema }} ${{ matrix.storia }}
+      - run: bash .github/prova-dischi.sh "$SISTEMA" "$STORIA"
+        env:
+          SISTEMA: ${{ matrix.sistema }}
+          STORIA: ${{ matrix.storia }}

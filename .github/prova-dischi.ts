@@ -726,7 +726,7 @@ const STORIES: Record<string, () => Promise<void>> = {
     await pc.run('sudo journalctl -b -u nass -u nass-dischi --no-pager -o cat | tail -40; systemctl --failed --no-pager');
   },
 
-  /** Con il desktop di Raspberry Pi OS ciò che si collega si apre da solo, in /media: la pagina ci deve andare d'accordo. */
+  /** Con il desktop di Raspberry Pi OS ciò che si collega si apre da solo, in /media o, nei sistemi più nuovi, in /run/media: la pagina ci deve andare d'accordo. */
   async desktop() {
     const quiet = { quiet: true };
     await begin();
@@ -740,7 +740,7 @@ const STORIES: Record<string, () => Promise<void>> = {
       printf '[Unit]\\nAfter=udisks2.service\\n[Service]\\nUser=prova\\nExecStart=/usr/local/bin/desktop\\nRestart=always\\n[Install]\\nWantedBy=multi-user.target\\n' | sudo tee /etc/systemd/system/desktop.service >/dev/null
       sudo systemctl enable -q --now desktop; sleep 1; systemctl is-active desktop udisks2`);
     /** Ciò che il desktop ha aperto. */
-    const opened = async (): Promise<string[]> => (await pc.run('findmnt -nro TARGET | grep ^/media/ || true', quiet)).split('\n').filter(Boolean);
+    const opened = async (): Promise<string[]> => (await pc.run("findmnt -nro TARGET | grep -E '^(/run)?/media/' || true", quiet)).split('\n').filter(Boolean);
     const opens = (what: string): Promise<string[]> => until(`il desktop apre ${what}`, 30, async () => ((await opened()).length ? opened() : null));
     const answers = (): Promise<boolean> => call('GET', '/info').then(({ status }) => status === 200, () => false);
     const copied = (): Promise<boolean> => until('la copia è finita', 300, async () => (await ok('GET', '/admin/disks/pulse')).copy?.state === 'done');

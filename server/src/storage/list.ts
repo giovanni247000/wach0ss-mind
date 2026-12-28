@@ -258,7 +258,7 @@ function assignUses(computer: Computer, disks: Found[], rows: Row[]): boolean {
   const named = namedPlaces(computer, disks, rows, mounted);
   const all: Place[] = [...mounted, ...named];
   const people = (textOf(computer.at('/etc/passwd')) ?? '').split('\n').map((line) => line.split(':')[0]!);
-  /** Il desktop apre da solo ciò che si collega, in /media/<utente>/<etichetta>. */
+  /** Il desktop apre da solo ciò che si collega, in /media/<utente>/<etichetta>, o in /run/media nei sistemi più nuovi. */
   const isDesktop = (point: string): boolean => {
     const [, user] = /^(?:\/run)?\/media\/([^/]+)\/./.exec(point) ?? [];
     return Boolean(user) && people.includes(user!) && !named.some((place) => place.point === point);
