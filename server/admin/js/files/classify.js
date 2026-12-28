@@ -1,6 +1,6 @@
 import { api } from '../api.js';
-import { personalNotes } from '../archive.js';
-import { searchBox } from '../controls.js';
+import { missingPart, personalNotes, undivided } from '../archive.js';
+import { partField, searchBox } from '../controls.js';
 import { ask, dialog, tell, toast } from '../dialogs.js';
 import { h, swap } from '../dom.js';
 import { counted, number } from '../format.js';
@@ -33,8 +33,9 @@ export async function classify(/** @type {Desk} */ desk, /** @type {Item[]} */ a
     /** @type {import('./action-batch.js').Step[]} */
     const steps = [];
     // Prima si aggiunge e poi si toglie: al contrario un file resterebbe per un attimo senza classi, e il server rifiuterebbe.
-    if (selection.added.length) steps.push({ op: 'classify', class_ids: selection.added, mode: 'add' });
-    if (selection.removed.length) steps.push({ op: 'classify', class_ids: selection.removed, mode: 'remove' });
+    const { added, removed, parts } = selection;
+    if (added.length + parts.added.length) steps.push({ op: 'classify', class_ids: added, subclass_ids: parts.added, mode: 'add' });
+    if (removed.length + parts.removed.length) steps.push({ op: 'classify', class_ids: removed, subclass_ids: parts.removed, mode: 'remove' });
     const { done, left } = await run(desk, REFUSED.classified, [{ items, steps }]);
     desk.left(left);
     changed = done;
@@ -47,9 +48,13 @@ export async function classify(/** @type {Desk} */ desk, /** @type {Item[]} */ a
   toast(changed.length === 1 ? 'Classi aggiornate' : `Classi aggiornate per ${number(changed.length)} file`, false, isUndoable ? { label: 'Annulla', run: () => putBack(desk, changed) } : undefined);
 }
 
-/** Ogni file riprende le classi che aveva. */
-const putBack = (/** @type {Desk} */ desk, /** @type {Item[]} */ items) => run(desk, REFUSED.classified, [...Map.groupBy(items, (item) => item.class_ids.join()).values()].map((group) =>
-  ({ items: group, steps: [{ op: 'classify', class_ids: group[0].class_ids, mode: 'replace' }] })));
+/** Ogni file riprende le classi che aveva. Una che aveva senza sottoclasse gli torna così, in due passi: a chi la prende il server la chiederebbe, a chi ce l'ha già no. */
+const putBack = (/** @type {Desk} */ desk, /** @type {Item[]} */ items) => run(desk, REFUSED.classified, [...Map.groupBy(items, (item) => [...item.class_ids, ...item.subclass_ids].join()).values()].map((group) => {
+  const [{ class_ids: ids, subclass_ids: parts }] = group;
+  /** @type {import('./action-batch.js').Step} */
+  const whole = { op: 'classify', class_ids: ids, subclass_ids: parts, mode: 'replace' };
+  return { items: group, steps: undivided(desk.context.classes, [...ids, ...parts]) ? [{ op: 'classify', class_ids: ids, mode: 'replace' }, whole] : [whole] };
+}));
 
 /**
  * La finestra. Un file solo si salva da qui, così se il server rifiuta il perché si legge dove si è scelto; con più file si chiude, e poi si dice com'è andata.
@@ -71,7 +76,7 @@ async function choose(context, selection, skipped) {
         if (!selection.isChanged) return close();
         const warning = consequence(context, selection);
         if (warning && !(await ask({ title: warning.title, body: [h('p', {}, warning.text)], confirm: warning.confirm, run: async () => {} }))) return;
-        if (one) await api.patch(`/files/${one.id}`, { class_ids: selection.result(one) });
+        if (one) await api.patch(`/files/${one.id}`, { class_ids: selection.result(one), subclass_ids: selection.partsOf(one, context.classes) });
         close(true);
       },
     }, picker.field.element)];
@@ -85,6 +90,7 @@ function classList(/** @type {import('../parts.js').Context} */ context, /** @ty
   const { items } = selection;
   const one = items.length === 1 ? items[0] : null;
   const options = h('div', { class: 'class-options' });
+  const divisions = h('div', { class: 'divisions' });
   const main = h('div');
   const notes = h('div', { class: 'notes', 'aria-live': 'polite' });
   const problem = h('p', { class: 'problem', role: 'alert', hidden: true });
@@ -95,16 +101,31 @@ function classList(/** @type {import('../parts.js').Context} */ context, /** @ty
   /** Perché così non si può salvare. */
   function obstacle() {
     if (selection.isIncomplete) return one ? 'Scegli almeno una classe.' : 'Ogni file deve avere almeno una classe.';
-    return one && selection.isChanged ? refusal(context, one, selection.result(one)) : '';
+    if (!selection.isChanged) return '';
+    const lack = selection.lacking(context.classes);
+    return lack ? missingPart([lack], [lack.id]) : one ? refusal(context, one, selection.result(one)) : '';
   }
   function line(/** @type {import('../parts.js').Class} */ klass) {
     const some = h('span', { class: 'class-part' }, 'Solo alcuni dei file');
     const input = h('input', { type: 'checkbox', id: `c-class_ids-${klass.id}`, onchange: () => {
       selection.toggle(klass.id);
+      if (selection.mark(klass.id) === 'none') selection.forget(klass);
+      drawParts();
       update();
       tell(problem, obstacle());
     } });
     return { klass, input, some, element: h('label', { class: 'class-option', style: { '--c': klass.color } }, input, tile(klass), h('span', { class: 'class-name' }, klass.name, some)) };
+  }
+
+  /** Quelle di una classe che hanno solo alcuni dei file si scelgono dopo averla data a tutti. */
+  function drawParts() {
+    divisions.replaceChildren(...lines.filter(({ klass }) => klass.subclasses?.length && selection.mark(klass.id) === 'all').map(({ klass }) => partField({
+      name: 'class_ids', klass, markOf: (id) => selection.parts.mark(id), onpick: (id) => {
+        selection.parts.toggle(id);
+        update();
+        tell(problem, obstacle());
+      },
+    })));
   }
 
   /** Quelle in cui si può aggiungere, e quelle che i file hanno già. */
@@ -116,6 +137,7 @@ function classList(/** @type {import('../parts.js').Context} */ context, /** @ty
       const wanted = text.toLocaleLowerCase('it');
       for (const { klass, element } of lines) element.hidden = !klass.name.toLocaleLowerCase('it').includes(wanted);
     } }).element] : []));
+    drawParts();
     update();
   }
   function update() {
@@ -157,7 +179,7 @@ function classList(/** @type {import('../parts.js').Context} */ context, /** @ty
   draw();
   /** @type {import('../forms.js').Field} */
   const picker = {
-    name: 'class_ids', input: null, value: null, element: h('div', { class: 'group' }, h('fieldset', { class: 'field' }, h('legend', { class: 'hidden-text' }, 'Classi'), search, options), main, problem, notes),
+    name: 'class_ids', input: null, value: null, element: h('div', { class: 'group' }, h('fieldset', { class: 'field' }, h('legend', { class: 'hidden-text' }, 'Classi'), search, options, divisions), main, problem, notes),
     problem: (text) => tell(problem, text),
     valid() {
       tell(problem, obstacle());

@@ -109,9 +109,9 @@ jobs:
       matrix:
         debian: [12, 13]
         su: [ubuntu-24.04, ubuntu-24.04-arm]
-        da: ['', aa3f1065ec3f3b377228ab36603cb6a5efb383b5]
+        da: ['', 2426161d7dd8f5eaafcc200939a1bed7b61d711a]
         exclude:
-          - { su: ubuntu-24.04, da: aa3f1065ec3f3b377228ab36603cb6a5efb383b5 }
+          - { su: ubuntu-24.04, da: 2426161d7dd8f5eaafcc200939a1bed7b61d711a }
     steps:
       - uses: actions/checkout@v7
         with:
@@ -198,3 +198,9 @@ jobs:
           cd "$HOME"
           git -C wach0ss-mind pull && sudo bash wach0ss-mind/install.sh
           sudo nass stato
+      - name: E come si elimina
+        if: github.ref == 'refs/heads/main'
+        run: |
+          cd "$HOME"
+          printf 'ELIMINA\nn\n' | sudo bash wach0ss-mind/elimina.sh
+          [ ! -e wach0ss-mind ] && [ ! -e /opt/nass ]

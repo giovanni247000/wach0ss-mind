@@ -10,7 +10,7 @@ import { ApiError, api } from '../api.js';
  * - `folderId`: `null` è la radice, `UNPLACED` è "Da sistemare"; `replaces` è il file di cui questo è la nuova versione, e allora classi e cartella non contano
  * - `id` è il caricamento sul server; `isAsked` dice che lì può essercene uno, anche se la risposta con l'id non è ancora arrivata
  * @typedef {{
- *   ref: string, file: File, name: string, classIds: string[], folderId: string | null, replaces: { id: string, rev: number } | null, id: string | null, isAsked: boolean,
+ *   ref: string, file: File, name: string, classIds: string[], subclassIds?: string[], folderId: string | null, replaces: { id: string, rev: number } | null, id: string | null, isAsked: boolean,
  * }} Parcel
  */
 
@@ -57,12 +57,12 @@ export const dateOf = (/** @type {File} */ { lastModified }) => Math.min(Date.UT
 
 /** Apre il caricamento, o lo ritrova. @returns {Promise<Progress>} */
 async function open(/** @type {Parcel} */ parcel) {
-  const { ref, file, name, classIds, folderId, replaces } = parcel;
+  const { ref, file, name, classIds, subclassIds = [], folderId, replaces } = parcel;
   parcel.isAsked = true;
   try {
     const progress = await Promise.race([api.post('/uploads', {
       client_ref: ref, name, size: file.size, mime: file.type || null, modified_at: dateOf(file),
-      ...(replaces ? { replace_file_id: replaces.id, base_rev: replaces.rev } : { class_ids: classIds, folder_id: folderId }),
+      ...(replaces ? { replace_file_id: replaces.id, base_rev: replaces.rev } : { class_ids: classIds, subclass_ids: subclassIds, folder_id: folderId }),
     }), new Promise((_, reject) => setTimeout(() => reject(offline()), DEAD))]);
     parcel.id = progress.id;
     return progress;

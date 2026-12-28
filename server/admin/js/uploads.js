@@ -1,7 +1,7 @@
 import { usable } from './archive.js';
 import { dialog, toast } from './dialogs.js';
 import { h, throttle } from './dom.js';
-import { noClassReason } from './uploads/class-field.js';
+import { addableIds, noClassReason } from './uploads/class-field.js';
 import { choose, rootsOf } from './uploads/incoming.js';
 import { openLedger } from './uploads/ledger.js';
 import { openPanel } from './uploads/panel.js';
@@ -13,7 +13,7 @@ import { openSheet } from './uploads/sheet.js';
 // I file che partono dal computer: si scelgono o si trascinano, prendono una classe, e arrivano al server mentre si continua a girare per le pagine.
 
 /**
- * Dove finiscono: una propria cartella (`null` è la radice) e, se si parte dalla pagina di una classe, quella classe. Le altre proposte le trova chi carica.
+ * Dove finiscono: una propria cartella (`null` è la radice) e, se si parte dalla pagina di una classe, quella classe, con la sottoclasse che si sta guardando.
  * @typedef {{ folderId: string | null, classIds?: string[] }} Destination
  */
 /**
@@ -44,7 +44,7 @@ export function openUploads(context, place) {
 
   /** Se qui non si può mettere nulla dice perché. */
   function canAdd(/** @type {Destination} */ { classIds = [] }) {
-    const addable = usable(context, 'files').map(({ id }) => id);
+    const addable = addableIds(context);
     if (!addable.length) {
       void dialog('Carica', (close) => [h('p', {}, ...noClassReason(context)), h('div', { class: 'actions' }, h('button', { type: 'button', onclick: () => close() }, 'Chiudi'))]);
       return false;

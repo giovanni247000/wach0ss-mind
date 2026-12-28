@@ -1,5 +1,5 @@
 import { api } from './api.js';
-import { personalNotes } from './archive.js';
+import { asked, personalNotes, undivided } from './archive.js';
 import { classPicker, iconButton, searchBox, textButton } from './controls.js';
 import { dialog, tell } from './dialogs.js';
 import { h } from './dom.js';
@@ -9,7 +9,7 @@ import { icon } from './icons.js';
 
 // Le proprie cartelle: ognuno ha il suo albero, e spostarci un file non lo sposta per gli altri.
 
-/** @typedef {{ id: string, parent_id: string | null, name: string, default_class_ids: string[], file_count: number, created_at: number, updated_at: number }} Folder */
+/** @typedef {{ id: string, parent_id: string | null, name: string, default_class_ids: string[], default_subclass_ids: string[], file_count: number, created_at: number, updated_at: number }} Folder */
 /** @typedef {import('./parts.js').Context} Context */
 
 export const ROOT = 'Le mie cartelle';
@@ -57,7 +57,7 @@ export const hasTwin = (/** @type {Folder[]} */ folders, /** @type {string | nul
 export function editFolder(context, { folders, folder, parentId = folder?.parent_id ?? null, focus = 'name' }) {
   const parentName = folders.find((one) => one.id === parentId)?.name ?? ROOT;
   return dialog(!folder ? 'Nuova cartella' : focus === 'name' ? 'Rinomina cartella' : 'Classe automatica', (close) => {
-    const before = folder?.default_class_ids ?? [];
+    const before = [...(folder?.default_class_ids ?? []), ...(folder?.default_subclass_ids ?? [])];
     const classes = context.classes.filter((klass) => klass.area === 'files' && (klass.grant.add || before.includes(klass.id)));
     const name = field({
       name: 'name', label: 'Nome', value: folder?.name ?? '', maxlength: 200, autocomplete: 'off', autofocus: focus === 'name',
@@ -65,13 +65,16 @@ export function editFolder(context, { folders, folder, parentId = folder?.parent
       check: (value) => (!value.trim() ? 'Scrivi un nome.' : hasTwin(folders, parentId, value, folder?.id) ? `In “${parentName}” c'è già una cartella con questo nome.` : ''),
     });
     const picker = classPicker({
-      name: 'default_class_ids', legend: 'Classe automatica', classes, value: before, notes: (ids) => personalNotes(classes, ids),
-      hint: 'Se ne scegli una, ciò che carichi qui la prende da solo, anche dall\'app File del telefono.',
+      name: 'default_class_ids', legend: 'Classe automatica', classes, value: before,
+      notes: (ids, all) => [...personalNotes(classes, ids), ...[undivided(classes, all)].flatMap((klass) => (klass ? [`Senza una sottoclasse di “${klass.name}” la sceglierai a ogni caricamento.`] : []))],
+      hint: 'Se ne scegli una, quando carichi qui la trovi già messa: ti si chiede solo se è giusta. La prende anche ciò che copi dall\'app File del telefono.',
     });
     const send = async () => {
       const [text, ids] = [name.value.trim(), picker.value];
-      if (!folder) return close(await api.post('/folders', { name: text, parent_id: parentId, default_class_ids: ids }));
-      const body = { ...(text === folder.name ? {} : { name: text }), ...(ids.join() === before.join() ? {} : { default_class_ids: ids }) };
+      const { class_ids: classIds, subclass_ids: subclassIds } = asked(classes, ids);
+      const chosen = { default_class_ids: classIds, default_subclass_ids: subclassIds };
+      if (!folder) return close(await api.post('/folders', { name: text, parent_id: parentId, ...chosen }));
+      const body = { ...(text === folder.name ? {} : { name: text }), ...(ids.join() === before.join() ? {} : chosen) };
       close(Object.keys(body).length ? await api.patch(`/folders/${folder.id}`, body) : folder);
     };
     // La finestra dà il fuoco al primo campo, il nome: chi è venuto per la classe comincia da lì.

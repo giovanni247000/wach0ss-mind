@@ -7,7 +7,7 @@ import { number } from '../format.js';
 
 /** @typedef {import('../archive.js').Item} Item */
 /** @typedef {import('./actions.js').Desk} Desk */
-/** @typedef {{ op: 'move', folder_id: string | null } | { op: 'unplace' | 'trash' | 'restore' | 'purge' } | { op: 'classify', class_ids: string[], mode: 'replace' | 'add' | 'remove' }} Step */
+/** @typedef {{ op: 'move', folder_id: string | null } | { op: 'unplace' | 'trash' | 'restore' | 'purge' } | { op: 'classify', class_ids: string[], subclass_ids?: string[], mode: 'replace' | 'add' | 'remove' }} Step */
 /** Che cosa fare a questi file, un passo dopo l'altro: chi è rifiutato da un passo non arriva al seguente. @typedef {{ items: Item[], steps: Step[] }} Job */
 
 /** Quanti file accetta il server in una richiesta. */

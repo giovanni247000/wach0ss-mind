@@ -32,7 +32,7 @@ test('un file arriva a pezzi, e ripetere l\'ultimo dà la stessa risposta', asyn
   assert.deepEqual(
     { ...file, id: '', created_at: 0, updated_at: 0, media: null, has_thumbnail: false },
     {
-      id: '', name: 'Vacanza al mare.JPG', ext: 'jpg', mime: 'image/jpeg', kind: 'image', size: 300_000, sha256: sha256(bytes), rev: 1, class_ids: [doc], owner_id: bea.id,
+      id: '', name: 'Vacanza al mare.JPG', ext: 'jpg', mime: 'image/jpeg', kind: 'image', size: 300_000, sha256: sha256(bytes), rev: 1, class_ids: [doc], subclass_ids: [], owner_id: bea.id,
       placed: true, folder_id: null, fs_name: 'Vacanza al mare.JPG', created_at: 0, modified_at: at, updated_at: 0, trashed_at: null, trashed_by: null, media: null,
       has_thumbnail: false, can: { edit: true, delete: true },
     },

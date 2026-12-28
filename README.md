@@ -40,19 +40,29 @@ Per aggiornare, dalla stessa cartella:
 git -C wach0ss-mind pull && sudo bash wach0ss-mind/install.sh
 ```
 
-La [guida all'installazione](docs/INSTALLAZIONE.md) spiega anche come raggiungerlo da fuori casa, fare le copie di sicurezza, rimetterle, spostare i file, e che cosa fare se qualcosa non va.
+Per eliminarlo con tutti i file, senza lasciare tracce. Prima dice che cosa sta per togliere, e va avanti solo se scrivi ELIMINA:
+
+```bash
+git -C wach0ss-mind pull && sudo bash wach0ss-mind/elimina.sh
+```
+
+La [guida all'installazione](docs/INSTALLAZIONE.md) spiega anche come raggiungerlo da fuori casa, fare le copie di sicurezza, rimetterle, spostare i file, cambiare computer, e che cosa fare se qualcosa non va.
 
 ## Che cosa fa
 
 - **Un archivio, tante sistemazioni.** I file sono di tutti quelli che possono vederli, ma ognuno li tiene nelle proprie cartelle. Li tengono insieme le **classi**, che crea chi amministra:
   cerchi «Fatture» e le trovi tutte, dovunque ciascuno le abbia messe.
+- **Sottoclassi**, se servono: Fatture può dividersi in Fornitori, Utenze e Affitto. Caricando un file classe e sottoclasse si scelgono sempre; una cartella le può avere già, e allora si chiede solo se sono giuste.
 - **Permessi** persona per persona e classe per classe: solo guardare, aggiungere, modificare i propri o quelli di tutti, eliminare.
 - **Calendario condiviso** con classi proprie, inviti, ripetizioni e promemoria. Un impegno privato agli altri appare come «Occupato».
+- **Spese e abbonamenti**: chi ha speso, chi ha contribuito e quanto tocca a ciascuno, i totali del mese e dell'anno, i prossimi rinnovi con un avviso sull'iPhone. Chi le vede lo sceglie chi amministra, classe per classe.
 - **Musica**: album, artisti e playlist dai brani dell'archivio, anche a telefono bloccato e senza rete.
-- **Dal computer**, nel browser: lo stesso archivio, lo stesso calendario, la stessa musica. I file e le cartelle si trascinano dentro, e si scaricano anche tutti insieme.
+- **Dal computer**, nel browser: lo stesso archivio, lo stesso calendario, le stesse spese, la stessa musica. I file e le cartelle si trascinano dentro, e si scaricano anche tutti insieme.
 - **Su iPhone**: app File, menu Condividi, widget, Siri e Comandi Rapidi, scansioni, notifiche.
 - **Dischi**: chi amministra li gestisce dal browser. Li prepara, li collega e li scollega, ci sposta i file di Mind, ci fa una copia di sicurezza ogni notte, o ne importa il contenuto.
 - **Sul server**: anteprime di foto, video e PDF, cestino, ripristino delle copie, esportazione di tutto in cartelle normali.
+
+Sottoclassi e spese ci sono dalla versione 1.2 dell'app per iPhone. Con quelle di prima tutto il resto continua a funzionare, e le spese si usano dal browser.
 
 ## Il comando `nass`
 
@@ -97,7 +107,7 @@ permesso. È offerto così com'è, senza garanzie: [LICENSE](LICENSE).
 
 ## English
 
-Wach0ss - Mind is a file archive, a shared calendar and a music library for a home or a small office. This is the **server**, a free program for Linux; people use it from any computer's web browser and
+Wach0ss - Mind is a file archive, a shared calendar, an expense book and a music library for a home or a small office. This is the **server**, a free program for Linux; people use it from any computer's web browser and
 from the iPhone app [Wach0ss - Mind](https://apps.apple.com/app/id6851924038), free on the App Store. Files stay on your own computer: no subscriptions, no ads, no third-party
 services. The app, the web page, the server and the guide are in Italian. The app needs an iPhone with iOS 26.1 or later (iPhone 11 or newer).
 
@@ -108,7 +118,7 @@ git clone https://github.com/giovanni247000/wach0ss-mind.git && sudo bash wach0s
 ```
 
 It says what it is about to do, asks for your confirmation and, at the end, shows a QR code to scan with the app, and the address to open in a browser. External disks, for files or backups,
-are set up later from the web page.
+are set up later from the web page. To remove it with all its files, leaving nothing behind: `git -C wach0ss-mind pull && sudo bash wach0ss-mind/elimina.sh`.
 
 [Support](https://giovanni247000.github.io/wach0ss-mind/assistenza.html) · [Privacy policy](https://giovanni247000.github.io/wach0ss-mind/privacy-en.html) ·
 © 2026 Giovanni Rocco, all rights reserved: free to install and use, not to redistribute. See [LICENSE](LICENSE).

@@ -1,4 +1,4 @@
-import { usable } from '../archive.js';
+import { idsOf, usable } from '../archive.js';
 import { classPicker } from '../controls.js';
 import { h, swap } from '../dom.js';
 
@@ -13,11 +13,13 @@ export const noClassReason = (/** @type {Context} */ { me }) => (me.role === 'ad
   ? ['Prima di aggiungere file crea una classe, in ', h('a', { href: '#/classi/nuova' }, 'Amministrazione'), '.'] : ['Chi amministra il server non ti ha ancora dato una classe in cui aggiungere.']);
 
 /**
- * Le classi da proporre: la prima lista di cui si può usare tutto. Una che non si può usare esclude la lista intera: se fosse la personale, con le altre da sole il file lo vedrebbero tutti.
+ * Le classi già messe: la prima lista di cui si può usare tutto. Una che non si può usare esclude la lista intera: se fosse la personale, con le altre da sole il file lo vedrebbero tutti.
+ * Nessuna si propone da sola: le liste sono quella della pagina da cui si parte e quella della cartella.
  * @param {string[][]} lists in ordine di preferenza
- * @param {string[]} addable quelle in cui si può aggiungere
+ * @param {string[]} addable le classi in cui si può aggiungere, con le loro sottoclassi
  */
-export const proposal = (lists, addable) => lists.find((ids) => ids.length && ids.every((id) => addable.includes(id))) ?? (addable.length === 1 ? addable : []);
+export const given = (lists, addable) => lists.find((ids) => ids.length && ids.every((id) => addable.includes(id))) ?? [];
+export const addableIds = (/** @type {Context} */ context) => idsOf(usable(context, 'files'));
 
 /**
  * La scelta delle classi, che segue i permessi mentre è aperta: se una di quelle scelte non si può più usare si riparte da nessuna.

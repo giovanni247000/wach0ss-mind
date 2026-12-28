@@ -269,19 +269,119 @@ const MIGRATIONS: string[] = [
   // Le segnalazioni sono poche tra moltissime righe, e la prima schermata dell'amministrazione chiede l'ultima a ogni aggiornamento.
   // Chi le cerca deve scrivere la stessa condizione, altrimenti SQLite non usa l'indice.
   "CREATE INDEX activity_report ON activity(id) WHERE action >= 'report.' AND action < 'report/'",
+  // 1.2: dentro una classe dei file chi amministra può creare delle sottoclassi. Permessi, colore e icona restano quelli della classe.
+  `
+  CREATE TABLE subclasses (
+    id TEXT PRIMARY KEY,
+    class_id TEXT NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    name_key TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    UNIQUE (class_id, name_key)
+  ) STRICT;
+
+  -- Un file ha solo sottoclassi di classi che ha: \`setSubclasses\` in files/model.ts.
+  CREATE TABLE file_subclasses (
+    file_id TEXT NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+    subclass_id TEXT NOT NULL REFERENCES subclasses(id) ON DELETE CASCADE,
+    PRIMARY KEY (file_id, subclass_id)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX file_subclasses_subclass ON file_subclasses(subclass_id, file_id);
+
+  CREATE TABLE folder_subclasses (
+    folder_id TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+    subclass_id TEXT NOT NULL REFERENCES subclasses(id) ON DELETE CASCADE,
+    PRIMARY KEY (folder_id, subclass_id)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX folder_subclasses_subclass ON folder_subclasses(subclass_id);
+
+  ALTER TABLE uploads ADD COLUMN subclass_ids TEXT NOT NULL DEFAULT '[]';
+  `,
+  // 1.2: le spese e gli abbonamenti, con classi loro. SQLite non sa allargare un CHECK: la tabella delle classi si rifà uguale (vedi `migrate`).
+  `
+  CREATE TABLE classes_next (
+    id TEXT PRIMARY KEY,
+    area TEXT NOT NULL CHECK (area IN ('files', 'calendar', 'expenses')),
+    name TEXT NOT NULL,
+    name_key TEXT NOT NULL,
+    color TEXT NOT NULL,
+    icon TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    scope TEXT NOT NULL CHECK (scope IN ('shared', 'busy', 'personal')),
+    position INTEGER NOT NULL,
+    name_template TEXT,
+    default_grant TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    UNIQUE (area, name_key),
+    CHECK (area = 'calendar' OR scope <> 'busy')
+  ) STRICT;
+  INSERT INTO classes_next (id, area, name, name_key, color, icon, description, scope, position, name_template, default_grant, created_at, updated_at)
+    SELECT id, area, name, name_key, color, icon, description, scope, position, name_template, default_grant, created_at, updated_at FROM classes;
+  DROP TABLE classes;
+  ALTER TABLE classes_next RENAME TO classes;
+
+  CREATE TABLE expenses (
+    id TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL REFERENCES users(id),
+    class_id TEXT NOT NULL REFERENCES classes(id),
+    title TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    -- In centesimi: con i decimali le somme sbaglierebbero.
+    amount INTEGER NOT NULL CHECK (amount > 0),
+    currency TEXT NOT NULL,
+    date TEXT NOT NULL,
+    -- Solo per gli abbonamenti: ogni quanto si rinnovano, fino a quando, e i prezzi di prima. Le date si calcolano: expenses/charges.ts.
+    unit TEXT CHECK (unit IN ('week', 'month', 'year')),
+    every INTEGER,
+    ends_on TEXT,
+    past_prices TEXT NOT NULL DEFAULT '[]',
+    -- Chi ha contribuito, in parti uguali. Di chi non ha più un account resta solo il conto: altrimenti la sua parte passerebbe agli altri.
+    people TEXT NOT NULL DEFAULT '[]',
+    former_people INTEGER NOT NULL DEFAULT 0,
+    search TEXT NOT NULL,
+    rev INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER,
+    CHECK ((unit IS NULL) = (every IS NULL)),
+    CHECK (unit IS NOT NULL OR ends_on IS NULL)
+  ) STRICT;
+  CREATE INDEX expenses_date ON expenses(date) WHERE deleted_at IS NULL;
+  CREATE INDEX expenses_repeat ON expenses(id) WHERE deleted_at IS NULL AND unit IS NOT NULL;
+  CREATE INDEX expenses_class ON expenses(class_id);
+  CREATE INDEX expenses_owner ON expenses(owner_id);
+
+  -- Quanti giorni prima di un rinnovo avvisare. Ognuno decide per sé: nessuna riga = nessun avviso.
+  CREATE TABLE expense_reminders (
+    expense_id TEXT NOT NULL REFERENCES expenses(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    days INTEGER NOT NULL,
+    PRIMARY KEY (expense_id, user_id)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX expense_reminders_user ON expense_reminders(user_id);
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
-export function migrate(db: Db): void {
+/** `target` serve solo alle prove, per ritrovare un database di una versione passata. */
+export function migrate(db: Db, target = SCHEMA_VERSION): void {
   const current = Number(db.get('PRAGMA user_version')!['user_version']);
   if (current > SCHEMA_VERSION) {
     throw new Error(`Il database è stato creato da una versione più recente di Mind (schema ${current}, qui ${SCHEMA_VERSION}). Aggiorna il server.`);
   }
-  for (let version = current; version < SCHEMA_VERSION; version++) {
-    db.tx(() => {
-      db.raw.exec(MIGRATIONS[version]!);
-      db.raw.exec(`PRAGMA user_version = ${version + 1}`);
-    });
+  if (current >= target) return;
+  // Con i controlli accesi, buttare via una tabella per rifarla cancellerebbe anche le righe che la nominano, permessi compresi. In una transazione non si spengono.
+  db.raw.exec('PRAGMA foreign_keys = OFF');
+  try {
+    for (let version = current; version < target; version++) {
+      db.tx(() => {
+        db.raw.exec(MIGRATIONS[version]!);
+        db.raw.exec(`PRAGMA user_version = ${version + 1}`);
+      });
+    }
+  } finally {
+    db.raw.exec('PRAGMA foreign_keys = ON');
   }
 }

@@ -16,6 +16,8 @@ export interface FolderJson {
   parent_id: string | null;
   name: string;
   default_class_ids: string[];
+  /** Solo di classi in `default_class_ids`. */
+  default_subclass_ids: string[];
   file_count: number;
   created_at: number;
   updated_at: number;
@@ -38,7 +40,9 @@ export function requireFolder(ctx: Ctx, user: AuthUser, folderId: string): Folde
 }
 
 const SELECT = `SELECT d.id, d.parent_id, d.name, d.created_at, d.updated_at,
-  (SELECT json_group_array(class_id) FROM (SELECT class_id FROM folder_classes WHERE folder_id = d.id ORDER BY position)) AS classes FROM folders d WHERE d.user_id = :u`;
+  (SELECT json_group_array(class_id) FROM (SELECT class_id FROM folder_classes WHERE folder_id = d.id ORDER BY position)) AS classes,
+  (SELECT json_group_array(json_array(class_id, id)) FROM (SELECT s.class_id, s.id FROM folder_subclasses y JOIN subclasses s ON s.id = y.subclass_id
+    WHERE y.folder_id = d.id ORDER BY s.position)) AS subclasses FROM folders d WHERE d.user_id = :u`;
 
 /** Le cartelle dell'utente: tutte, o quelle indicate che esistono ancora. */
 export function readFolders(ctx: Ctx, user: AuthUser, ids?: string[]): FolderJson[] {
@@ -53,6 +57,7 @@ export function readFolders(ctx: Ctx, user: AuthUser, ids?: string[]): FolderJso
   const folders: FolderJson[] = rows.map((row, i) => ({
     id: row['id'], parent_id: row['parent_id'], name: row['name'],
     default_class_ids: usable[i]!,
+    default_subclass_ids: (JSON.parse(row['subclasses']) as [string, string][]).flatMap(([classId, subclassId]) => (usable[i]!.includes(classId) ? [subclassId] : [])),
     file_count: counts.get(row['id']) ?? 0,
     created_at: row['created_at'], updated_at: row['updated_at'],
   }));
@@ -105,14 +110,29 @@ export function defaultClasses(ctx: Ctx, user: AuthUser, folderId: string): stri
   return automaticClasses(ctx.db, user, [wanted.map((row) => row.id)])[0]!;
 }
 
-function setClasses(ctx: Ctx, folderId: string, classIds: string[]): void {
+/** Le sottoclassi, di queste classi, che la cartella assegna insieme a loro. */
+export function defaultSubclasses(ctx: Ctx, folderId: string, classIds: string[]): string[] {
+  return ctx.db.all<{ id: string }>(
+    `SELECT s.id FROM folder_subclasses y JOIN subclasses s ON s.id = y.subclass_id
+     WHERE y.folder_id = ? AND s.class_id IN (SELECT value FROM json_each(?)) ORDER BY s.position`,
+    folderId, jsonList(classIds),
+  ).map((row) => row.id);
+}
+
+/** Le classi della cartella e, tra le sottoclassi indicate, quelle di una di loro. */
+function setClasses(ctx: Ctx, folderId: string, classIds: string[], subclassIds: string[]): void {
   ctx.db.run('DELETE FROM folder_classes WHERE folder_id = ?', folderId);
+  ctx.db.run('DELETE FROM folder_subclasses WHERE folder_id = ?', folderId);
   classIds.forEach((classId, i) => ctx.db.run('INSERT INTO folder_classes (folder_id, class_id, position) VALUES (?, ?, ?)', folderId, classId, i));
+  ctx.db.run(
+    'INSERT INTO folder_subclasses (folder_id, subclass_id) SELECT ?, id FROM subclasses WHERE id IN (SELECT value FROM json_each(?)) AND class_id IN (SELECT value FROM json_each(?))',
+    folderId, jsonList(subclassIds), jsonList(classIds),
+  );
 }
 
 const classIds = optional(nullable(list(id, { max: 100 })));
-const NEW = object({ name: str(), parent_id: optional(nullable(id)), default_class_ids: classIds });
-const PATCH = object({ name: optional(str()), parent_id: optional(nullable(id)), default_class_ids: classIds });
+const NEW = object({ name: str(), parent_id: optional(nullable(id)), default_class_ids: classIds, default_subclass_ids: classIds });
+const PATCH = object({ name: optional(str()), parent_id: optional(nullable(id)), default_class_ids: classIds, default_subclass_ids: classIds });
 
 /**
  * Esegue `work` in una transazione, con chi fa la richiesta com'è adesso: mentre ne arrivava il corpo può aver perso il ruolo, la sessione o l'account.
@@ -140,7 +160,7 @@ export function register(router: Router, ctx: Ctx): void {
         'INSERT INTO folders (id, user_id, parent_id, name, name_key, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
         folderId, user.id, parentId, name, nameKey(name), now, now,
       );
-      setClasses(ctx, folderId, automaticClasses(ctx.db, user, [body.default_class_ids ?? []])[0]!);
+      setClasses(ctx, folderId, automaticClasses(ctx.db, user, [body.default_class_ids ?? []])[0]!, body.default_subclass_ids ?? []);
       touchFolders(ctx, req.session.id, user.id, [folderId]);
       touchNamesakes(ctx, req.session.id, user.id, parentId, nameKey(name));
     });
@@ -155,13 +175,16 @@ export function register(router: Router, ctx: Ctx): void {
       const name = body.name === undefined ? old.name : folderName(body.name);
       const key = nameKey(name);
       const parentId = body.parent_id === undefined ? old.parent_id : body.parent_id;
-      const classes = body.default_class_ids === undefined ? undefined : automaticClasses(ctx.db, user, [body.default_class_ids ?? []])[0]!;
+      const oldClasses = defaultClasses(ctx, user, folderId);
+      const oldSubclasses = defaultSubclasses(ctx, folderId, oldClasses);
+      const classes = body.default_class_ids === undefined ? oldClasses : automaticClasses(ctx.db, user, [body.default_class_ids ?? []])[0]!;
+      const subclasses = body.default_subclass_ids === undefined ? oldSubclasses : (body.default_subclass_ids ?? []);
       const moved = parentId !== old.parent_id || key !== old.name_key;
-      const relabelled = classes !== undefined && classes.join() !== defaultClasses(ctx, user, folderId).join();
+      const relabelled = classes.join() !== oldClasses.join() || [...subclasses].sort().join() !== [...oldSubclasses].sort().join();
       if (moved) checkPlace(ctx, user, parentId, key, Math.max(...subtree(ctx, folderId).map((folder) => folder.level)), folderId);
       else if (name === old.name && !relabelled) return;
       ctx.db.run('UPDATE folders SET name = ?, name_key = ?, parent_id = ?, updated_at = ? WHERE id = ?', name, key, parentId, ctx.now(), folderId);
-      if (relabelled) setClasses(ctx, folderId, classes);
+      if (relabelled) setClasses(ctx, folderId, classes, subclasses);
       touchFolders(ctx, req.session.id, user.id, [folderId]);
       if (!moved) return;
       touchNamesakes(ctx, req.session.id, user.id, old.parent_id, old.name_key);

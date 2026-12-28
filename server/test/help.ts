@@ -188,7 +188,7 @@ export class Nass {
   }
 
   /** Nuova classe. I permessi si scrivono "vede aggiunge modifica elimina", per esempio `{ [bea.id]: 'vao-' }`: o = solo i propri, * = tutti, - = no. */
-  klass(area: 'files' | 'calendar', name: string, grants: Record<string, string> = {}, options: { scope?: 'shared' | 'busy' | 'personal'; template?: string } = {}): string {
+  klass(area: 'files' | 'calendar' | 'expenses', name: string, grants: Record<string, string> = {}, options: { scope?: 'shared' | 'busy' | 'personal'; template?: string } = {}): string {
     const id = newId();
     const now = this.ctx.now();
     const position = this.ctx.db.get('SELECT count(*) AS n FROM classes WHERE area = ?', area)!['n'];

@@ -34,11 +34,31 @@ data() { sudo sed -n 's/^NASS_DATA_DIR=//p' /etc/nass/nass.env; }
 version_in() { sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$1/server/package.json"; }
 code() { sudo nass codice | sed -n 's/.*codice di configurazione  //p'; }
 
+# Il comando che non lascia niente, da una cartella appena scaricata che alla fine sparisce anche lei. $1 risponde alla domanda sullo spazio libero; $2 è la radice, se non è quella vera.
+eliminate() {
+  git clone -q "$PWD" "$WORK/wach0ss-mind"
+  printf 'ELIMINA\n%s\n' "$1" | sudo env "NASS_TEST_ROOT=${2-}" bash "$WORK/wach0ss-mind/elimina.sh"
+  [ ! -e "$WORK/wach0ss-mind" ] || fail 'la cartella scaricata è ancora lì'
+}
+# Ciò che è cambiato dall'inizio della prova e ha a che fare con Mind, nel nome o in ciò che c'è scritto. Le copie che si è fatta la prova, e la cartella da cui parte, non contano.
+# Il testo arriva a bash da fuori: sulla riga di comando finirebbe nel registro, e si troverebbe da solo.
+traces() {
+  sudo bash -s <<'END'
+cd /
+since=(-newercm /var/tmp/prova-mind/inizio)
+skip=(-path /var/tmp/prova-mind -o -path /mnt/disco-dati/copia -o -path /home/runner/work -o -path /var/lib/docker -o -path /var/lib/containerd)
+find /etc /var /opt /run /mnt /root /home /tmp /usr/local \( "${skip[@]}" \) -prune -o "${since[@]}" \( -iname '*nass*' -o -iname '*mind*' \) ! -path /var/lib/nass -print
+find /etc /var/log /var/lib/systemd /usr/local "${since[@]}" -type f -size -50M -exec grep -lIwE 'nass|Mind' {} +
+journalctl --quiet --no-pager --output cat --unit 'nass*'
+END
+}
+
 # Chi ha già Mind, dalla prima versione uscita in poi: git pull, e di nuovo install.sh.
 upgrade() {
   local version before setup
   version=$(version_in .)
   mkdir -p "$WORK/file"
+  touch "$WORK/inizio"
   git clone -q . "$WORK/mind"
   git -C "$WORK/mind" checkout -q "$1"
   before=$(version_in "$WORK/mind")
@@ -77,6 +97,7 @@ upgrade() {
 first() {
   local version setup mount unit
   mkdir -p "$WORK/file"
+  touch "$WORK/inizio"
   version=$(version_in .)
 
   title 'Installazione'
@@ -191,9 +212,36 @@ after() {
   [ "$(sudo nass stato --id)" = "$id" ] || fail "l'archivio non è quello di prima"
   use ritrova "$WORK/file"
 
-  title 'Tolto per sempre, anche i file'
-  printf 's\n%s\n' "$data" | sudo bash install.sh --disinstalla
-  if sudo test -e "$data/nass.db" || [ -e /etc/nass ] || id nass 2>/dev/null; then fail 'è rimasto qualcosa'; fi
+  if [ -e /.dockerenv ]; then
+    title 'Tolto per sempre, anche i file'
+    printf 's\n%s\n' "$data" | sudo bash install.sh --disinstalla
+    if sudo test -e "$data/nass.db" || [ -e /etc/nass ] || id nass 2>/dev/null; then fail 'è rimasto qualcosa'; fi
+  fi
+
+  title 'Eliminato tutto: di Mind non resta traccia'
+  eliminate n
+  if sudo test -e "$data/nass.db" || [ -e /etc/nass ] || [ -e /opt/nass ] || id nass 2>/dev/null; then fail 'è rimasto qualcosa'; fi
+  command -v curl >/dev/null || fail 'ha tolto anche un programma di base'
+  if [ -e /.dockerenv ] && command -v ffmpeg; then fail 'ha lasciato i programmi che aveva installato'; fi
+  traces | tee "$WORK/tracce.txt"
+  [ ! -s "$WORK/tracce.txt" ] || fail 'ha lasciato delle tracce'
+
+  if [ ! -e /.dockerenv ]; then
+    title 'Ciò che elimina non si può recuperare'
+    # Un disco piccolo, con dentro i file di un Mind: quello vero ci metterebbe troppo a riempirsi.
+    truncate -s 400M "$WORK/piccolo.img"
+    mkfs.ext4 -q "$WORK/piccolo.img"
+    sudo mkdir /srv/piccolo
+    sudo mount -o loop "$WORK/piccolo.img" /srv/piccolo
+    sudo mkdir -p /srv/piccolo/{run,etc/nass,var/lib/nass/objects}
+    awk 'BEGIN { for (i = 0; i < 600000; i++) print "contenuto riservato di una persona" }' | sudo tee /srv/piccolo/var/lib/nass/objects/uno >/dev/null
+    echo NASS_DATA_DIR=/srv/piccolo/var/lib/nass | sudo tee /srv/piccolo/etc/nass/nass.env >/dev/null
+    sync
+    grep -qa 'contenuto riservato' "$WORK/piccolo.img" || fail 'questa prova non prova nulla'
+    eliminate s /srv/piccolo
+    sudo umount /srv/piccolo
+    if grep -qa 'contenuto riservato' "$WORK/piccolo.img"; then fail 'si può ancora recuperare'; fi
+  fi
   printf '\n\nTutto a posto.\n'
 }
 

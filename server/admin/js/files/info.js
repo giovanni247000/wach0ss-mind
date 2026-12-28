@@ -1,5 +1,5 @@
 import { ApiError, api } from '../api.js';
-import { KINDS, personalNotes } from '../archive.js';
+import { KINDS, personalNotes, titleOf } from '../archive.js';
 import { iconButton } from '../controls.js';
 import { dialog } from '../dialogs.js';
 import { h, swap, throttle } from '../dom.js';
@@ -96,6 +96,7 @@ function parts(/** @type {Source} */ { context, actions }, /** @type {Item} */ i
   const { me, users, classes } = context;
   const { media, can } = item;
   const own = item.class_ids.flatMap((id) => classes.find((klass) => klass.id === id) ?? []);
+  const named = (/** @type {import('../parts.js').Class} */ klass) => ({ color: klass.color, name: titleOf(klass, item.subclass_ids) });
   const owner = users.find((user) => user.id === item.owner_id);
   /** Fa una cosa, e poi si vede subito com'è adesso. */
   const doing = (/** @type {() => Promise<void>} */ work) => async () => {
@@ -114,7 +115,7 @@ function parts(/** @type {Source} */ { context, actions }, /** @type {Item} */ i
     h('div', { class: item.has_thumbnail ? 'info-picture' : 'info-picture info-plain' }, picture),
     h('div', { class: 'info-name' }, h('h2', {}, item.name), can.edit && iconButton({ icon: 'edit', label: 'Rinomina', onclick: doing(() => actions.rename(item)) })),
     h('section', {}, h('h3', {}, 'Classi'),
-      own.length ? h('div', { class: 'info-chips' }, own.map((klass) => (can.edit ? h('button', { type: 'button', class: 'info-chip', title: 'Cambia classi', onclick: classify }, chip(klass)) : chip(klass)))) : h('p', { class: 'hint' }, 'Nessuna classe'),
+      own.length ? h('div', { class: 'info-chips' }, own.map((klass) => (can.edit ? h('button', { type: 'button', class: 'info-chip', title: 'Cambia classi', onclick: classify }, chip(named(klass))) : chip(named(klass))))) : h('p', { class: 'hint' }, 'Nessuna classe'),
       (own.length ? personalNotes(classes, item.class_ids) : [`Finché non ha una classe ${alone} e chi amministra il server.`]).map((note) => h('p', { class: 'hint' }, note)),
       can.edit && h('button', { type: 'button', class: 'quiet', onclick: classify }, own.length ? 'Cambia classi' : 'Scegli le classi')),
     h('section', {}, h('h3', {}, 'Nelle mie cartelle'), h('p', { class: 'info-place' }, icon(item.placed ? 'files' : 'inbox'), h('span', {}, place)),

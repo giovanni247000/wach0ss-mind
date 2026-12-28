@@ -4,17 +4,18 @@ import type { Ctx } from '../core/context.ts';
 import { forbidden, notFound } from '../core/errors.ts';
 import type { AuthUser, Router } from '../core/router.ts';
 import { id, object, oneOf, str } from '../core/validate.ts';
+import { findExpense } from '../expenses/model.ts';
 import { requireFile } from '../files/model.ts';
 import { needMusic } from '../music/library.ts';
 import { record, type Target } from './activity.ts';
 import { admins, label, maybe, signedIn, tell } from './users.ts';
 
 const REPORT = object({
-  type: oneOf('file', 'event', 'playlist'), id, occurrence: maybe(str({ max: 40 })),
+  type: oneOf('file', 'event', 'expense', 'playlist'), id, occurrence: maybe(str({ max: 40 })),
   reason: oneOf('inappropriate', 'privacy', 'rights', 'other'), note: maybe(label(500, 0)),
 });
 
-type Reported = Target & { type: 'file' | 'event' | 'playlist'; ownerId: string; date?: string | null };
+type Reported = Target & { type: 'file' | 'event' | 'expense' | 'playlist'; ownerId: string; date?: string | null };
 
 /** L'elemento segnalato, o 404 se chi scrive non lo vede: una segnalazione non deve servire a sapere che cosa esiste. */
 function find(ctx: Ctx, user: AuthUser, type: Reported['type'], itemId: string, occurrence: string | null): Reported {
@@ -29,6 +30,10 @@ function find(ctx: Ctx, user: AuthUser, type: Reported['type'], itemId: string, 
     const { title } = date ? occurrenceAt(seen, date) : seen.event;
     // Di un appuntamento privato il registro non tiene la data: allora non conta nemmeno per riconoscere un doppione.
     return { type, id: itemId, name: title, ownerId: seen.ownerId, date: seen.secret ? null : date };
+  }
+  if (type === 'expense') {
+    const seen = findExpense(ctx.db, user, itemId);
+    return { type, id: itemId, name: seen.expense.title, ownerId: seen.ownerId };
   }
   needMusic(user);
   const playlist = ctx.db.get<{ name: string; owner_id: string }>('SELECT name, owner_id FROM playlists WHERE id = ? AND (shared OR owner_id = ?)', itemId, user.id);

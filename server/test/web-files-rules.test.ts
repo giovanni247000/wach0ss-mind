@@ -50,9 +50,9 @@ test('i filtri stanno nell\'indirizzo solo dove filtrano davvero, le parole cerc
   for (const way of ['da-sistemare', 'recenti']) assert.deepEqual(read(`#/file/${way}`), { ...nothing, kinds: 'image,video' });
   for (const way of ['', '/cartelle', '/cartella/a1', '/da-classificare', '/cestino']) assert.deepEqual(read(`#/file${way}`), nothing, way);
   assert.equal(view('#/file/recenti?vedi=../../me').seen, null);
-  const wanted = { place: 'class', id: 'c1', kinds: ['audio'], classes: ['c2'], person: 'u1', everyone: true, seen: 'f1', text: 'segreto' };
+  const wanted = { place: 'class', id: 'c1', kinds: ['audio'], classes: ['c2'], part: 's1', person: 'u1', everyone: true, seen: 'f1', text: 'segreto' };
   const hash = address.hrefOf(wanted);
-  assert.equal(hash, '#/file/classe/c1?tipo=audio&classe=c2&persona=u1&ognuno=1&vedi=f1');
+  assert.equal(hash, '#/file/classe/c1?tipo=audio&classe=c2&sottoclasse=s1&persona=u1&ognuno=1&vedi=f1');
   assert.deepEqual(view(hash), { ...wanted, text: '' });
   assert.equal(view('#/file/cerca', 'casa').text, 'casa');
   assert.ok(address.isSame(view('#/file/cerca?tipo=audio', 'a'), view('#/file/cerca?vedi=f1', 'b')));

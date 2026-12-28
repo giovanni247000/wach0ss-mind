@@ -81,8 +81,10 @@ export function setup({ onenter, onlate, signal }) {
     },
   });
   const sample = (/** @type {string} */ area, /** @type {string} */ title) => h('div', {}, h('h2', {}, title), h('ul', { class: 'bullets' }, STARTERS.filter((klass) => klass.area === area).map((klass) =>
-    h('li', {}, `${emoji(klass.icon)} ${klass.name}`, klass.scope !== 'shared' && h('span', { class: 'hint' }, klass.scope === 'busy' ? ', gli altri vedono solo “Occupato”' : ', ognuno vede soltanto i propri')))));
-  const samples = h('div', { class: 'pair' }, sample('files', 'Per i file'), sample('calendar', 'Per il calendario'));
+    h('li', {}, `${emoji(klass.icon)} ${klass.name}`, klass.scope !== 'shared' && h('span', { class: 'hint' }, klass.scope === 'busy' ? ', gli altri vedono solo “Occupato”' : ', ognuno vede soltanto i propri')))),
+    // Quanto si spende non è affare di tutti.
+    area === 'expenses' && h('p', { class: 'hint' }, 'Le vedi solo tu, finché non scegli chi altro.'));
+  const samples = h('div', { class: 'pair' }, sample('files', 'Per i file'), sample('calendar', 'Per il calendario'), sample('expenses', 'Per le spese'));
 
   const place = h('div');
   const element = frame(place);
@@ -90,7 +92,7 @@ export function setup({ onenter, onlate, signal }) {
   const steps = [
     { title: 'Ti diamo il benvenuto in Mind', about: 'Tre passi e il server è pronto. Il codice serve a dimostrare che è tuo.', fields: [code], children: [code.element] },
     { title: 'Il server e il tuo account', about: 'Il primo account amministra il server: aggiunge le persone e decide chi vede che cosa.', fields: [server, name, username, ...password.fields], children: [server.element, name.element, username.element, ...password.elements] },
-    { title: 'Come dividere le cose', about: 'Ogni file e ogni appuntamento ha una classe, e i permessi si danno per classe.', fields: [], children: [starters.element, samples] },
+    { title: 'Come dividere le cose', about: 'Ogni file, ogni appuntamento e ogni spesa ha una classe, e i permessi si danno per classe.', fields: [], children: [starters.element, samples] },
   ];
   const forms = steps.map((step, i) => form({
     fields: step.fields, submit: i < steps.length - 1 ? 'Continua' : 'Configura il server',

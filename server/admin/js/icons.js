@@ -20,7 +20,7 @@ const CHEST = `${box(3.5, 4.5, 17, 4.5, 1.3)}M5 9v8.5a2 2 0 0 0 2 2h10a2 2 0 0 0
 /** @type {Record<string, string>} */
 const OUTLINES = {
   // Sezioni
-  files: FOLDER, calendar: CALENDAR, music: NOTE, manage: 'M11.4 3.7 5.7 5.9A1.1 1.1 0 0 0 5 7v4.6c0 4.3 2.9 7.5 6.6 8.8a1.2 1.2 0 0 0 .8 0c3.7-1.3 6.6-4.5 6.6-8.8V7a1.1 1.1 0 0 0-.7-1.1l-5.7-2.2a1.6 1.6 0 0 0-1.2 0zM9 12l2.2 2.2L15.2 10',
+  files: FOLDER, calendar: CALENDAR, expenses: `${box(3, 5.5, 18, 13.5, 2.5)}M3 10h18M6.8 15h3.6`, music: NOTE, manage: 'M11.4 3.7 5.7 5.9A1.1 1.1 0 0 0 5 7v4.6c0 4.3 2.9 7.5 6.6 8.8a1.2 1.2 0 0 0 .8 0c3.7-1.3 6.6-4.5 6.6-8.8V7a1.1 1.1 0 0 0-.7-1.1l-5.7-2.2a1.6 1.6 0 0 0-1.2 0zM9 12l2.2 2.2L15.2 10',
   overview: 'M4.6 18.5a9 9 0 1 1 14.8 0M12 14.2l3.8-5M12 14.2h.01', users: PEOPLE, classes: TAG, permissions: KEY, activity: 'M3 12.5h3.8L9.9 20l4.2-16 3.1 8.5H21',
   settings: `M4 7h8.5M17.5 7H20M4 17h2.5M11.5 17H20${circle(15, 7, 2.5)}${circle(9, 17, 2.5)}`,
   disk: `${box(3.5, 13.5, 17, 7, 2)}M4 14.4 6.5 5.9a2 2 0 0 1 1.9-1.4h7.2a2 2 0 0 1 1.9 1.4L20 14.4M13.5 17h.01M16.8 17h.01`,

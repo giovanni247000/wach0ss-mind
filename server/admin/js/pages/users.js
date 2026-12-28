@@ -163,8 +163,8 @@ function creation(/** @type {Page} */ page, /** @type {AdminUser[]} */ people, /
 
 /** Le righe delle classi, divise per area, con il permesso di partenza. */
 const classRows = (/** @type {AdminClass[]} */ classes, /** @type {string} */ who, /** @type {(klass: AdminClass) => Grant} */ grantIn) =>
-  ['files', 'calendar'].flatMap((area) => classes.filter((klass) => klass.area === area)).map((klass) => ({
-    key: klass.id, lead: tile(klass), name: klass.name, note: `${klass.area === 'files' ? 'File' : 'Calendario'} · ${scopeNote(klass)}`, who, klass, grant: grantIn(klass),
+  ['files', 'calendar', 'expenses'].flatMap((area) => classes.filter((klass) => klass.area === area)).map((klass) => ({
+    key: klass.id, lead: tile(klass), name: klass.name, note: `${{ files: 'File', calendar: 'Calendario', expenses: 'Spese' }[klass.area]} · ${scopeNote(klass)}`, who, klass, grant: grantIn(klass),
   }));
 
 /** Una persona: chi è, che cosa può fare, come entra, e come si toglie. */
@@ -320,7 +320,7 @@ function access(/** @type {Page} */ page, /** @type {AdminUser} */ person, /** @
   }, 'Dispositivi scollegati');
   const suspend = () => act({
     title: `Disattivare ${person.display_name}?`, confirm: 'Disattiva',
-    body: [h('p', {}, 'Non potrà più entrare e i suoi dispositivi si scollegano subito. File, appuntamenti e permessi restano come sono: puoi riattivarlo quando vuoi.')],
+    body: [h('p', {}, 'Non potrà più entrare e i suoi dispositivi si scollegano subito. File, appuntamenti, spese e permessi restano come sono: puoi riattivarlo quando vuoi.')],
     run: () => api.patch(`/admin/users/${person.id}`, { active: false }),
   }, 'Utente disattivato');
   const resume = h('button', { type: 'button', onclick: () => once(resume, async () => {
@@ -352,9 +352,9 @@ function removal(/** @type {Page} */ page, /** @type {AdminUser} */ person, /** 
       const other = heirs.find((h2) => h2.id === heir.value);
       const to = !other || other.id === me.id ? 'a te' : `a ${other.display_name}`;
       swap(summary,
-        h('li', {}, `Passano ${to} i file, gli appuntamenti e le playlist condivisi, compresi quelli nel cestino.`),
+        h('li', {}, `Passano ${to} i file, gli appuntamenti, le spese e le playlist condivisi, compresi quelli nel cestino.`),
         h('li', {}, 'Passano a te i suoi file privati, che potevi già aprire.'),
-        h('li', {}, 'Spariscono per sempre i suoi appuntamenti nelle classi personali e “Occupato”, le sue cartelle (non i file che contengono), le playlist non condivise e i caricamenti a metà.'),
+        h('li', {}, 'Spariscono per sempre i suoi appuntamenti nelle classi personali e “Occupato”, le sue spese nelle classi personali, le sue cartelle (non i file che contengono), le playlist non condivise e i caricamenti a metà.'),
         person.used_bytes > 0 && h('li', {}, `I ${bytes(person.used_bytes)} che occupa conteranno nello spazio di chi li riceve.`));
     };
     explainTo();

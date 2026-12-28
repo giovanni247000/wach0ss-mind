@@ -1,4 +1,4 @@
-import { personalNotes } from '../archive.js';
+import { asked, personalNotes } from '../archive.js';
 import { dialog, toast } from '../dialogs.js';
 import { h } from '../dom.js';
 import { counted, number } from '../format.js';
@@ -35,7 +35,8 @@ export function questionsOn(/** @type {import('../parts.js').Context} */ context
       await dialog('Scegli altre classi', (close) => [jobs.length > 1 && h('p', { class: 'hint' }, `Vale per tutti i ${number(jobs.length)} file fermi per lo stesso motivo.`), form({
         fields: [field], submit: 'Carica', actions: [h('button', { type: 'button', onclick: () => close() }, 'Annulla')],
         send: async () => {
-          queue.reclass(jobs, field.value);
+          const { class_ids: classIds, subclass_ids: subclassIds } = asked(context.classes, field.value);
+          queue.reclass(jobs, classIds, subclassIds);
           close();
         },
       }, field.element)], { stays: 'session' });

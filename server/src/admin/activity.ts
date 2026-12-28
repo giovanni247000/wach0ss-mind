@@ -6,14 +6,14 @@ import { newId } from '../core/ids.ts';
 export type Action =
   | 'auth.login' | 'auth.login_failed' | 'auth.invite_accepted' | 'auth.password_changed'
   | 'file.upload' | 'file.replace' | 'file.rename' | 'file.classify' | 'file.trash' | 'file.restore' | 'file.purge'
-  | 'event.create' | 'event.update' | 'event.delete' | 'playlist.create' | 'playlist.delete'
+  | 'event.create' | 'event.update' | 'event.delete' | 'expense.create' | 'expense.update' | 'expense.delete' | 'playlist.create' | 'playlist.delete'
   | 'user.create' | 'user.update' | 'user.grants' | 'user.invite' | 'user.delete'
   | 'class.create' | 'class.update' | 'class.grants' | 'class.delete' | 'settings.update'
   | 'disk.archive' | 'disk.adopt' | 'disk.backup' | 'disk.no_backup' | 'disk.import' | 'disk.cleanup'
-  | 'report.file' | 'report.event' | 'report.playlist';
+  | 'report.file' | 'report.event' | 'report.expense' | 'report.playlist';
 
 export interface Target {
-  type: 'file' | 'event' | 'playlist' | 'user' | 'class' | 'disk';
+  type: 'file' | 'event' | 'expense' | 'playlist' | 'user' | 'class' | 'disk';
   id: string;
   name: string;
 }
@@ -30,7 +30,7 @@ export function quietDetail(action: string, detail: Record<string, unknown>): Re
 
 /**
  * Scrive nel registro delle attività, dentro la stessa transazione della modifica. Se l'elemento viene cancellato, va chiamata prima.
- * Il registro non racconta all'amministratore ciò che elenchi e calendario gli nascondono: di un elemento privato restano solo
+ * Il registro non racconta all'amministratore ciò che elenchi, calendario e spese gli nascondono: di un elemento privato restano solo
  * il tipo e l'id, senza nome né dettagli (vedi `quietDetail`).
  */
 export function record(ctx: Ctx, userId: string | null, action: Action, target: Target | null = null, detail: Record<string, unknown> = {}): void {
@@ -58,6 +58,7 @@ function isSecret(ctx: Ctx, target: Target): boolean {
   const query = {
     file: `SELECT ${isPrivate()} AS secret FROM files f WHERE f.id = ?`,
     event: `SELECT c.scope <> 'shared' AS secret FROM events e JOIN classes c ON c.id = e.class_id WHERE e.id = ?`,
+    expense: `SELECT c.scope <> 'shared' AS secret FROM expenses s JOIN classes c ON c.id = s.class_id WHERE s.id = ?`,
     playlist: 'SELECT NOT shared AS secret FROM playlists WHERE id = ?',
     user: null,
     class: null,

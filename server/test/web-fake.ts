@@ -70,7 +70,7 @@ export class FakeServer {
   }
   addClass(name: string, more: Partial<Class> = {}): Class {
     const klass: Class = {
-      id: this.id('c'), area: 'files', name, color: '#2E7DD1', icon: 'document', description: '', scope: 'shared', position: this.classes.length, name_template: null,
+      id: this.id('c'), area: 'files', name, color: '#2E7DD1', icon: 'document', description: '', scope: 'shared', position: this.classes.length, name_template: null, subclasses: [],
       default_grant: CONTRIBUTE, item_count: 0, ...more,
     };
     this.classes.push(klass);
@@ -213,7 +213,7 @@ export class FakeServer {
     return {
       server: { id: 's', name: this.settings.server_name, version: '1.0.0', fingerprint: FINGERPRINT, addresses: this.#addresses(), trash_days: this.settings.trash_days, allow_unclassified: true, features: {} },
       me: { ...this.#plain(me), can: me['can'], quota_bytes: null, used_bytes: 0, session_id: `sessione-${token}` },
-      users: this.users.map((user) => this.#plain(user)), classes: this.classes.map(({ default_grant, item_count, ...klass }) => ({ ...klass, grant: CONTRIBUTE })),
+      users: this.users.map((user) => this.#plain(user)), classes: this.classes.map(({ default_grant, item_count, ...klass }) => ({ ...klass, grant: CONTRIBUTE })), expense_classes: [],
     };
   }
   #live(signal?: AbortSignal): Response {

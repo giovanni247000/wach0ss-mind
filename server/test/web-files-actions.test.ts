@@ -262,7 +262,7 @@ test('le classi di un file: la principale, chi lo vedrà dopo, l\'errore nella f
   press('Salva', box);
   await done;
   await toast('Classi aggiornate');
-  assert.deepEqual(writes().map(({ method, body }) => [method, body]), [['PATCH', { class_ids: [own, work] }]]);
+  assert.deepEqual(writes().map(({ method, body }) => [method, body]), [['PATCH', { class_ids: [own, work], subclass_ids: [] }]]);
   assert.deepEqual(desk.left, [[]]);
 
   // Tolta la personale ne resta una condivisa: prima si dice chi lo vedrà.
@@ -292,7 +292,7 @@ test('le classi di un file: la principale, chi lo vedrà dopo, l\'errore nella f
   writes();
   press('Annulla', messages());
   await until('annullato', () => calls.some(({ status }) => status === 200));
-  assert.deepEqual(writes().map(({ body }) => body), [{ op: 'classify', class_ids: [own, work], mode: 'replace', ids: [file!.id] }]);
+  assert.deepEqual(writes().map(({ body }) => body), [{ op: 'classify', class_ids: [own, work], subclass_ids: [], mode: 'replace', ids: [file!.id] }]);
   assert.deepEqual((await marco.get(`/files/${file!.id}`)).body.class_ids, [own, work]);
 
   // Senza classi non si salva.

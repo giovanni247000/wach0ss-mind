@@ -27,6 +27,7 @@ import { Replays } from './core/replays.ts';
 import { Created, HANDLED, readJson, Router, routeNotFound, sendError, sendJson, type Req, type Result } from './core/router.ts';
 import { migrate } from './core/schema.ts';
 import { check } from './core/validate.ts';
+import * as expenses from './expenses/routes.ts';
 import * as content from './files/content.ts';
 import * as downloads from './files/downloads.ts';
 import * as files from './files/routes.ts';
@@ -75,7 +76,7 @@ export function createApp(config: Config, now: () => number = Date.now): App {
 
   const replays = new Replays(now);
   const router = new Router();
-  const modules = [accounts, files, folders, trash, uploads, content, downloads, sync, calendar, library, playlists, adminUsers, adminClasses, adminServer, adminDisks, activityLog, reports];
+  const modules = [accounts, files, folders, trash, uploads, content, downloads, sync, calendar, expenses, library, playlists, adminUsers, adminClasses, adminServer, adminDisks, activityLog, reports];
   for (const module of modules) module.register(router, ctx);
   router.get('/live', 'user', (req) => {
     live.add(req.user.id, req.session.id, req.res);

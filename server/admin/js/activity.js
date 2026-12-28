@@ -19,6 +19,9 @@ const SENTENCES = {
   'event.create': { by: 'ha creato %' },
   'event.update': { by: 'ha modificato %' },
   'event.delete': { by: 'ha eliminato %' },
+  'expense.create': { by: 'ha segnato %' },
+  'expense.update': { by: 'ha modificato %' },
+  'expense.delete': { by: 'ha eliminato %' },
   'playlist.create': { by: 'ha creato %' },
   'playlist.delete': { by: 'ha eliminato %' },
   'user.create': { by: 'ha aggiunto l\'utente %' },
@@ -39,6 +42,7 @@ const SENTENCES = {
   'disk.cleanup': { by: 'ha eliminato i file rimasti dopo lo spostamento' },
   'report.file': { by: 'ha segnalato %' },
   'report.event': { by: 'ha segnalato %' },
+  'report.expense': { by: 'ha segnalato %' },
   'report.playlist': { by: 'ha segnalato %' },
 };
 
@@ -63,16 +67,16 @@ function precise(/** @type {Activity} */ { action, detail, user_id, target_id })
 }
 
 /** I tipi tra cui filtrare, con le chiavi del contratto. @type {[string, string][]} */
-export const KINDS = [['file', 'File'], ['event', 'Calendario'], ['playlist', 'Playlist'], ['auth', 'Accessi'], ['admin', 'Amministrazione'], ['report', 'Segnalazioni']];
+export const KINDS = [['file', 'File'], ['event', 'Calendario'], ['expense', 'Spese'], ['playlist', 'Playlist'], ['auth', 'Accessi'], ['admin', 'Amministrazione'], ['report', 'Segnalazioni']];
 
 /** L'elemento di cui si parla. @returns {Piece[]} */
 function target(/** @type {Activity} */ entry) {
   const [area = '', what = ''] = entry.action.split('.');
   const kind = area === 'report' ? what : area;
-  if (entry.target_name) return [{ text: { event: 'l\'appuntamento ', playlist: 'la playlist ' }[kind] ?? '' }, { text: entry.target_name, strong: true }];
+  if (entry.target_name) return [{ text: { event: 'l\'appuntamento ', expense: 'la spesa ', playlist: 'la playlist ' }[kind] ?? '' }, { text: entry.target_name, strong: true }];
   const many = Number(entry.detail?.['count']);
-  if (many > 1) return [{ text: `${many} ${{ file: 'file', event: 'appuntamenti', playlist: 'playlist' }[kind] ?? 'elementi'}` }];
-  return [{ text: { file: 'un file privato', event: 'un appuntamento privato', playlist: 'una playlist privata' }[kind] ?? 'che non c\'è più' }];
+  if (many > 1) return [{ text: `${many} ${{ file: 'file', event: 'appuntamenti', expense: 'spese', playlist: 'playlist' }[kind] ?? 'elementi'}` }];
+  return [{ text: { file: 'un file privato', event: 'un appuntamento privato', expense: 'una spesa privata', playlist: 'una playlist privata' }[kind] ?? 'che non c\'è più' }];
 }
 
 /** Di chi è ciò che è stato segnalato. @returns {Piece[]} */
@@ -111,12 +115,13 @@ export function sentence(entry, nameOf) {
   return [...author, { text: text.slice(0, at) }, ...target(entry), { text: text.slice(at + 1) }].filter((piece) => piece.text);
 }
 
-/** Dove si apre ciò che è stato segnalato. Senza nome è privato: un file chi amministra lo apre lo stesso, un appuntamento o una playlist no. @returns {string | null} */
+/** Dove si apre ciò che è stato segnalato. Senza nome è privato: un file chi amministra lo apre lo stesso, un appuntamento, una spesa o una playlist no. @returns {string | null} */
 export function reportedAt(/** @type {Activity} */ { action, target_id: id, target_name: name, detail }) {
   if (!id) return null;
   if (action === 'report.file') return `#/file?vedi=${id}`;
   if (!name) return null;
   if (action === 'report.event') return `#/calendario?evento=${id}${detail['occurrence'] ? `&data=${encodeURIComponent(String(detail['occurrence']))}` : ''}`;
+  if (action === 'report.expense') return `#/spese?spesa=${id}`;
   return action === 'report.playlist' ? `#/musica/playlist/${id}` : null;
 }
 

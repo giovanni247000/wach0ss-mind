@@ -300,7 +300,7 @@ test('modificare una persona: cambia solo ciò che si manda, e lo sa solo chi de
   assert.equal(promoted.role, 'admin');
   assert.deepEqual(resets(nass), [bea.id], 'solo lei deve rileggere l\'archivio');
   const signals = await told();
-  assert.deepEqual(signals.map((topics) => [...new Set(topics.flat())].sort()), [['users'], ['calendar', 'files', 'folders', 'me', 'users'], ['users']]);
+  assert.deepEqual(signals.map((topics) => [...new Set(topics.flat())].sort()), [['users'], ['calendar', 'expenses', 'files', 'folders', 'me', 'users'], ['users']]);
   await bea.ok(200, 'GET', '/admin/users');
   await patch({ role: 'member' });
   assert.deepEqual(code(await bea.get('/admin/users')), [403, 'forbidden'], 'vale dalla richiesta successiva');

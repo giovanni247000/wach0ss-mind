@@ -1,7 +1,7 @@
 import { File } from 'node:buffer';
 import type { TestContext } from 'node:test';
 import type { Client, Nass } from './help.ts';
-import { dialog, page, pause, until, type Element } from './web-dom.ts';
+import { dialog, type Element, page, pause, press, until } from './web-dom.ts';
 import { byId, openWeb } from './web-real.ts';
 
 // Per provare i caricamenti: il contesto di una persona vera, il posto nella cornice in cui stanno, e i file di un computer che non c'è. Il server è vero.
@@ -117,3 +117,8 @@ export function choose(...files: File[]): void {
 /** Il foglio «Carica», o un'altra finestra con questo titolo. */
 export const windowed = (title = 'Carica') => until(`la finestra "${title}"`, () => (dialog()?.querySelector('h2')?.textContent === title ? dialog() : null)) as Promise<Element>;
 export const settled = () => until('nessuna finestra aperta', () => !dialog());
+/** Carica con la classe che c'era già, quella della pagina o della cartella: prima si chiede se è giusta. */
+export async function sendGiven(words: string, sheet: Element): Promise<void> {
+  press(words, sheet);
+  press('Sì, carica', await windowed('La classe è giusta?'));
+}

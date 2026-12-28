@@ -29,6 +29,7 @@ interface Item {
   owner_id: string;
   secret: 0 | 1;
   class_id: string | null;
+  subclass_id: string | null;
   placed: 0 | 1;
   folder_id: string | null;
   /** Il nome già scelto, se il contenuto è da cercare di nuovo. */
@@ -42,10 +43,11 @@ interface Place {
   parent: Place | null;
 }
 
-/** Dove va ogni file. Per classe: Classe › file, e quelli privati in Classe › Persona › file. Per utente: Persona › le sue cartelle › file. */
+/** Dove va ogni file. Per classe: Classe › Sottoclasse, se ce n'è una, › file, e quelli privati dentro una cartella con il nome della persona. Per utente: Persona › le sue cartelle › file. */
 function layout(db: DatabaseSync, by: 'class' | 'user'): (item: Item) => Place {
   const table = (sql: string): Map<string, { name: string; parent_id?: string | null }> => new Map(db.prepare(sql).all().map((row) => [String(row['id']), row as { name: string }]));
   const classes = table('SELECT id, name FROM classes');
+  const subclasses = table('SELECT id, name FROM subclasses');
   const people = table('SELECT id, display_name AS name FROM users');
   const folders = table('SELECT id, name, parent_id FROM folders');
   const folder = (id: string, root: Place): Place => {
@@ -59,17 +61,19 @@ function layout(db: DatabaseSync, by: 'class' | 'user'): (item: Item) => Place {
       if (!item.placed) return { id: `${root.id} da sistemare`, name: 'Da sistemare', parent: root };
       return item.folder_id === null ? root : folder(item.folder_id, root);
     }
-    const klass = { id: item.class_id ?? '', name: item.class_id === null ? 'Senza classe' : classes.get(item.class_id)!.name, parent: null };
-    return item.secret ? { id: `${klass.id} ${item.owner_id}`, name: owner, parent: klass } : klass;
+    const klass: Place = { id: item.class_id ?? '', name: item.class_id === null ? 'Senza classe' : classes.get(item.class_id)!.name, parent: null };
+    const place = item.subclass_id === null ? klass : { id: item.subclass_id, name: subclasses.get(item.subclass_id)!.name, parent: klass };
+    return item.secret ? { id: `${place.id} ${item.owner_id}`, name: owner, parent: place } : place;
   };
 }
 
 const itemsOf = (db: DatabaseSync, username: string | null): Item[] =>
   db.prepare(
-    `SELECT f.id, f.object, f.name, f.size, f.sha256, f.modified_at, f.owner_id, ${isPrivate()} AS secret, p.file_id IS NOT NULL AS placed, p.folder_id,
+    `SELECT i.*, (SELECT s.id FROM file_subclasses y JOIN subclasses s ON s.id = y.subclass_id WHERE y.file_id = i.id AND s.class_id = i.class_id ORDER BY s.position LIMIT 1) AS subclass_id
+     FROM (SELECT f.id, f.object, f.name, f.size, f.sha256, f.modified_at, f.created_at, f.owner_id, ${isPrivate()} AS secret, p.file_id IS NOT NULL AS placed, p.folder_id,
        (SELECT x.class_id FROM file_classes x JOIN classes c ON c.id = x.class_id WHERE x.file_id = f.id ORDER BY c.scope <> 'personal', x.position LIMIT 1) AS class_id
      FROM files f JOIN users u ON u.id = f.owner_id LEFT JOIN placements p ON p.file_id = f.id AND p.user_id = f.owner_id
-     WHERE f.trashed_at IS NULL AND u.username = ifnull(?, u.username) ORDER BY f.created_at, f.id`,
+     WHERE f.trashed_at IS NULL AND u.username = ifnull(?, u.username)) i ORDER BY i.created_at, i.id`,
   ).all(username) as unknown as Item[];
 
 /** Il contenuto che questi file hanno adesso; quelli eliminati intanto non ci sono. */

@@ -33,7 +33,7 @@ const toggled = (list, one) => (list.includes(one) ? list.filter((other) => othe
  * @returns {Node[]}
  */
 export function filtersOf({ me, users, classes }, view, change) {
-  const { place, kinds, person } = view;
+  const { place, kinds, person, part } = view;
   const isSearch = place === 'search';
   if (!isSearch && place !== 'class' && place !== 'unplaced' && place !== 'recent') return [];
   const all = /** @type {import('../archive.js').Kind[]} */ (Object.keys(KINDS));
@@ -52,6 +52,16 @@ export function filtersOf({ me, users, classes }, view, change) {
       options: others.map(({ id, name }) => ({ label: name, checked: view.classes.includes(id), run: () => change({ classes: isSearch ? toggled(view.classes, id) : [id] }) })),
     });
   }
+  const page = classes.find(({ id }) => place === 'class' && id === view.id);
+  if (page?.subclasses?.length) {
+    // I file che c'erano prima delle sottoclassi, o arrivati da un'app che non le conosce.
+    const all = [...page.subclasses, { id: 'none', name: 'Senza sottoclasse' }];
+    const now = all.find(({ id }) => id === part);
+    filters.unshift({
+      id: 'sottoclasse', label: 'Filtra per sottoclasse', rest: 'Sottoclasse', none: 'Tutte le sottoclassi', value: now?.name ?? '', color: now && page.color, onclear: () => change({ part: null }),
+      options: all.map(({ id, name }) => ({ label: name, checked: id === part, run: () => change({ part: id }) })),
+    });
+  }
   if (me.role === 'admin' && place === 'class') {
     const one = users.find(({ id }) => id === person);
     filters.push({
@@ -60,9 +70,9 @@ export function filtersOf({ me, users, classes }, view, change) {
     });
   }
   const isOn = filters.some(({ value }) => value);
-  return [...filters.map(button), ...(isOn ? [h('button', { type: 'button', id: 'filtro-via', class: 'quiet', onclick: () => change({ kinds: [], classes: [], person: null }) }, 'Togli i filtri')] : [])];
+  return [...filters.map(button), ...(isOn ? [h('button', { type: 'button', id: 'filtro-via', class: 'quiet', onclick: () => change({ kinds: [], classes: [], person: null, part: null }) }, 'Togli i filtri')] : [])];
 }
-export const hasFilters = (/** @type {View} */ { kinds, classes, person }) => kinds.length > 0 || classes.length > 0 || person !== null;
+export const hasFilters = (/** @type {View} */ { kinds, classes, person, part }) => kinds.length > 0 || classes.length > 0 || person !== null || !!part;
 
 const way = (/** @type {boolean} */ isDown) => (isDown ? 'Decrescente' : 'Crescente');
 /** Le voci per cambiare ordine. Nella ricerca si parte da ciò che è più nuovo, che non è tra queste. @returns {import('./actions.js').Entries} */

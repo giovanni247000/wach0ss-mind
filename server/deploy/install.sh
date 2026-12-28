@@ -5,9 +5,10 @@
 #   sudo bash install.sh --dati /mnt/disco/nass    i file vanno su un altro disco
 #   sudo bash install.sh --copia /mnt/copia        in più, ogni notte una copia di sicurezza su un secondo disco
 #   sudo bash install.sh --disinstalla             toglie Mind; i file restano, se non chiedi altro
+#   sudo bash install.sh --elimina                 toglie Mind, tutti i file e ogni traccia, senza ritorno
 #
 # I dischi si possono scegliere anche dopo, dal browser, nella pagina «Dischi».
-# Con --si non fa domande. Si può ripetere quando si vuole: fa solo ciò che manca, e non tocca mai i file.
+# Con --si non fa domande, tranne prima di eliminare. Installare si può ripetere quando si vuole: fa solo ciò che manca, e non tocca mai i file.
 
 # Ogni passo è una funzione e dice che cosa fa prima di farlo. L'ordine è in `set_up`.
 # Dove si elimina qualcosa, ${nome:?} ferma tutto se quel percorso fosse vuoto.
@@ -687,7 +688,7 @@ forget_lost() {
   lost=$(remembered 'archive?.folder')
   [ -n "$lost" ] && [ "$lost" != "$DATA" ] || return 0
   point=$(point_of "$lost")
-  if [ -n "$point" ] && [ -e "$UNITS/$(unit_of "$point")" ] && ! is_plugged "$lost"; then disconnect; fi
+  if [ -n "$point" ] && [ -e "$UNITS/$(unit_of "$point")" ] && ! is_plugged "$lost"; then disconnect archive; fi
 }
 
 start_service() {
@@ -793,6 +794,41 @@ set_up() {
 
 # ---------------------------------------------------------------- La disinstallazione
 
+# Il servizio, il comando «nass» e ciò che sta accanto a loro.
+remove_service() {
+  local unit
+  # Uno per uno: se una di queste unità non c'è, systemctl non toccherebbe nemmeno le altre.
+  for unit in $SERVICES; do systemctl disable --quiet --now "$unit" 2>/dev/null || true; done
+  for unit in $SERVICES; do rm -f "${UNITS:?}/$unit"; done
+  wait_for nass ''
+  wait_for nass-copia ''
+  for unit in "$UNITS"/*.mount.d; do
+    [ -e "$unit/50-mind.conf" ] || continue
+    rm -f "$unit/50-mind.conf"
+    rmdir "$unit" 2>/dev/null || true
+  done
+  # L'ultimo è dove systemd si segna quando è partita la copia di ogni notte.
+  rm -f "${RULES:?}"/{90-nass-dischi,91-nass-copia}.rules "$ROOT/etc/avahi/services/nass.service" "${COMMAND:?}" "$ROOT/var/lib/systemd/timers/stamp-nass-copia.timer"
+  udevadm control --reload 2>/dev/null || true
+  systemctl daemon-reload
+}
+
+# In una cartella dei file toglie solo ciò che ha scritto Mind: se c'è dell'altro, resta.
+remove_files() {
+  rm -rf "${1:?}"/{nass.db{,.spostato,.tmp}{,-wal,-shm,-journal},objects,uploads,cache,tls,backups,lost,arrivo,spostato.json,in-arrivo.json,copia.json}
+  rmdir "$1" 2>/dev/null || true
+}
+
+# I file, le impostazioni e l'utente del servizio.
+remove_data() {
+  [ -z "$DATA" ] || remove_files "$DATA"
+  rm -rf "${ETC:?}"
+  [ "$(remembered 'archive?.folder')" != "$DATA" ] || disconnect archive
+  [ -z "${1-}" ] || disconnect "$1"
+  rm -rf "${MEMORY:?}"
+  userdel nass 2>/dev/null || true
+}
+
 uninstall() {
   local answer='' copies before unit is_missing=''
   [ "$(id -u)" = 0 ] || refuse "Serve sudo:  $AGAIN"
@@ -814,29 +850,11 @@ Se sì scrivi il percorso della cartella, $DATA. Altrimenti premi soltanto Invio
     read -r answer || echo
   fi
 
-  # Uno per uno: se una di queste unità non c'è, systemctl non toccherebbe nemmeno le altre.
-  for unit in $SERVICES; do systemctl disable --quiet --now "$unit" 2>/dev/null || true; done
-  for unit in $SERVICES; do rm -f "${UNITS:?}/$unit"; done
-  wait_for nass ''
-  wait_for nass-copia ''
-  for unit in "$UNITS"/*.mount.d; do
-    [ -e "$unit/50-mind.conf" ] || continue
-    rm -f "$unit/50-mind.conf"
-    rmdir "$unit" 2>/dev/null || true
-  done
-  rm -f "${RULES:?}"/{90-nass-dischi,91-nass-copia}.rules "$ROOT/etc/avahi/services/nass.service" "${COMMAND:?}"
-  udevadm control --reload 2>/dev/null || true
-  systemctl daemon-reload
-
+  remove_service
   if [ -n "$answer" ] && [ "$answer" = "$DATA" ]; then
     copies=$(value NASS_COPIA)
     before=$(remembered 'previous?.folder')
-    # Solo ciò che ha scritto Mind: se nella cartella c'è dell'altro, resta.
-    rm -rf "${DATA:?}"/{nass.db{,.spostato,.tmp}{,-wal,-shm,-journal},objects,uploads,cache,tls,backups,lost,arrivo,spostato.json,in-arrivo.json,copia.json} "${ETC:?}"
-    rmdir "$DATA" 2>/dev/null || true
-    [ "$(remembered 'archive?.folder')" != "$DATA" ] || disconnect
-    rm -rf "${MEMORY:?}"
-    userdel nass 2>/dev/null || true
+    remove_data
     say 'Fatto. Ho eliminato anche i file.'
     [ ! -d "$before" ] || [ "$before" = "$DATA" ] || say "Quelli che la pagina «Dischi» ha spostato altrove sono ancora anche in $before. Per eliminarli:  sudo rm -r $before"
     [ -z "$copies" ] || say "In $copies c'è ancora la copia di sicurezza."
@@ -854,13 +872,155 @@ remembered() {
   "$OPT/node/bin/node" -p "JSON.parse(require('node:fs').readFileSync(process.argv[1], 'utf8')).$1 ?? ''" "$MEMORY/dischi.json" 2>/dev/null || true
 }
 
-# Il disco che la pagina «Dischi» aveva scelto per i file non serve più, e se l'aveva collegato lei si può staccare.
+# Il disco che la pagina «Dischi» aveva scelto per i file, o per le copie, non serve più: se l'aveva collegato lei si può staccare.
 disconnect() {
-  [ "$(remembered 'archive?.managed')" = true ] || return 0
+  [ "$(remembered "$1?.managed")" = true ] || return 0
   "$OPT/node/bin/node" --input-type=module -e '
     const [, folder, uuid] = process.argv;
     const [{ thisComputer }, { disconnect }] = await Promise.all(["computer", "connect"].map((name) => import(`${folder}/${name}.ts`)));
-    await disconnect(thisComputer(), uuid);' "$OPT/src/storage" "$(remembered 'archive?.uuid')" 2>/dev/null || true
+    await disconnect(thisComputer(), uuid);' "$OPT/src/storage" "$(remembered "$1?.uuid")" 2>/dev/null || true
+}
+
+# ---------------------------------------------------------------- Eliminare tutto
+
+# Per chi cambia computer, o lo dà via. Prima dice che cosa sparisce, e va avanti solo se glielo si scrive. La copia di sicurezza non la tocca mai: è ciò che resta a chi si accorge tardi
+# di aver sbagliato.
+eliminate() {
+  local answer='' is_overwriting='' is_lost='' copies before name folder unit packages=() folders=()
+  [ "$(id -u)" = 0 ] || refuse "Serve sudo:  $AGAIN"
+  check_turn
+  DATA=$(value NASS_DATA_DIR)
+  DATA=${DATA%/}
+  copies=$(value NASS_COPIA)
+  before=$(remembered 'previous?.folder')
+  [ "$before" != "$DATA" ] || before=''
+  while read -r name; do packages+=("$name"); done < <(added_packages)
+  while read -r folder; do folders+=("$folder"); done < <(downloads)
+
+  say 'Elimino Mind da questo computer, per sempre:'
+  say '- il programma, il comando «nass» e le impostazioni'
+  if [ -e "$DATA/nass.db" ] || [ -e "$DATA/objects" ]; then
+    say "- i file di tutte le persone e il database, con le sue copie notturne: $(du -sh "$DATA" 2>/dev/null | cut -f 1) in $DATA"
+  elif [ -n "$DATA" ]; then
+    is_lost=1
+  fi
+  [ ! -d "$before" ] || say "- i file di prima che la pagina «Dischi» li spostasse, in $before"
+  [ ${#packages[@]} = 0 ] || say "- i programmi che aveva installato con apt, se non servono ad altro: ${packages[*]}"
+  say '- il registro del sistema, tutto intero: i messaggi di Mind da soli non si possono togliere'
+  [ ${#folders[@]} = 0 ] || for folder in "${folders[@]}"; do say "- la cartella scaricata da GitHub, $folder"; done
+  [ -z "$is_lost" ] || say "
+I file stanno in $DATA, ma adesso lì non ci sono: forse il loro disco è scollegato. Quelli restano come sono."
+  [ -z "$copies" ] || say "
+La copia di sicurezza, in $copies, non la tocco."
+  say "
+Poi non si torna indietro. Se hai portato Mind su un altro computer, prima guarda che lì ci sia tutto."
+  printf 'Per continuare scrivi ELIMINA: '
+  read -r answer || echo
+  case $answer in [eE][lL][iI][mM][iI][nN][aA]) ;; *) say "Non ho toccato nulla. Per ricominciare:  $AGAIN"; exit ;; esac
+  say "
+Un file eliminato si può ancora recuperare con programmi appositi, finché qualcosa non ci scrive sopra. Alla fine posso riscrivere tutto lo spazio libero del disco del sistema:
+sono $(df -hP "$ROOT/var/lib" | awk 'NR == 2 { print $4 }'), con una scheda SD può volerci qualche ora, e intanto gli altri programmi di questo computer potrebbero non riuscire a salvare."
+  printf 'Lo faccio? [s/N] '
+  read -r answer || echo
+  case $answer in [sSyY]*) is_overwriting=1 ;; esac
+
+  step 'Tolgo Mind e i file'
+  remove_service
+  [ ! -d "$before" ] || remove_files "$before"
+  remove_data backup
+  forget_user
+  rm -rf "${OPT:?}" "$ROOT"/run/{nass,nass-dischi,nass-dischi.sock,nass.lock}
+  for unit in "$UNITS"/*mnt-mind*.mount; do [ ! -e "$unit" ] || unplugging "$unit"; done
+  if [ ${#packages[@]} != 0 ]; then
+    step 'I programmi che aveva installato'
+    remove_packages "${packages[@]}"
+  fi
+  step 'Il registro del sistema'
+  clear_logs
+  if [ -n "$is_overwriting" ]; then
+    step "Lo spazio libero: finisce quando il disco è pieno, ed è normale che lo dica"
+    overwrite
+  fi
+  # Per ultima: se ci si ferma prima, il comando si può ripetere.
+  [ ${#folders[@]} = 0 ] || for folder in "${folders[@]}"; do remove_download "$folder"; done
+
+  step "Fatto: su questo computer di Mind non c'è più niente"
+  [ -n "$is_lost" ] || [ -z "$(ls -A "$DATA" 2>/dev/null)" ] || say "In $DATA c'è dell'altro, che non è di Mind: l'ho lasciato."
+  if [ -n "$copies" ] && [ -d "$copies" ]; then
+    say "La copia di sicurezza è ancora in $copies. Per eliminare anche lei:  sudo rm -r $copies"
+  elif [ -n "$copies" ]; then
+    say 'La copia di sicurezza è ancora sul suo disco, che adesso puoi staccare.'
+  fi
+  say 'Nella cronologia di questo terminale restano i comandi che hai scritto. Per cancellarla:  history -c && history -w'
+}
+
+# Quando si toglie un utente, Linux tiene da parte gli elenchi di prima.
+forget_user() {
+  local file text
+  for file in "$ROOT"/etc/{passwd,group,shadow,gshadow}-; do
+    [ -e "$file" ] || continue
+    text=$(grep -v '^nass:' "$file") || continue
+    printf '%s\n' "$text" >"$file"
+  done
+}
+
+# I programmi che ha installato questo script, e non chi usa il computer: nel registro di apt il suo comando si riconosce dall'attesa. Quelli di base non si contano.
+added_packages() {
+  { zgrep -h '^Commandline: apt-get install .*DPkg::Lock::Timeout=600 ' "$ROOT"/var/log/apt/history.log* 2>/dev/null || true; } | tr ' ' '\n' |
+    { grep -xE 'libvips-tools|libheif-examples|libheif-plugin-libde265|ffmpeg|poppler-utils|f3' || true; } | sort -u
+}
+
+# Ciò che per apt non serve più a niente.
+orphans() { LC_ALL=C apt-get --simulate autoremove 2>/dev/null | sed -n 's/^Remv \([^ ]*\).*/\1/p' | sort; }
+
+# Toglie questi programmi e ciò che si erano portati dietro, ma solo se non li usa nient'altro.
+remove_packages() {
+  local already useless=() name
+  already=$(orphans)
+  apt-mark auto "$@" >/dev/null || return 0
+  while read -r name; do useless+=("$name"); done < <(comm -13 <(printf '%s\n' "$already") <(orphans))
+  if [ ${#useless[@]} = 0 ]; then
+    say 'Servono anche ad altro: restano.'
+    return
+  fi
+  DEBIAN_FRONTEND=noninteractive apt-get purge -y -o DPkg::Lock::Timeout=600 "${useless[@]}" 9>&- || say 'apt non ci è riuscito: il motivo è qui sopra. Vado avanti.'
+}
+
+# Dove c'è rsyslog, i messaggi stanno anche in file di testo.
+clear_logs() {
+  local file
+  { journalctl --quiet --rotate && journalctl --quiet --vacuum-time=1s; } || say 'Non si è svuotato: il motivo è qui sopra. Vado avanti.'
+  { zgrep -lwE 'nass|wach0ss-mind' "$ROOT"/var/log/{syslog,messages,daemon.log,user.log,auth.log}* 2>/dev/null || true; } | while read -r file; do
+    case $file in *.gz) rm -f "$file" ;; *) : >"$file" ;; esac
+  done
+}
+
+# Le cartelle scaricate da GitHub: quella da cui parte questo comando, e quella dell'installazione.
+downloads() {
+  local folder home=''
+  [ -z "${SUDO_USER-}" ] || home=$(getent passwd "$SUDO_USER" | cut -d : -f 6)
+  for folder in "${HERE%/*}" "$home/wach0ss-mind"; do
+    [ ! -d "$folder/.git" ] || [ ! -e "$folder/server/deploy/install.sh" ] || printf '%s\n' "$folder"
+  done | sort -u
+}
+
+# Se qualcuno ci ha messo qualcosa di suo resta. A git lo chiede il proprietario: per root la cartella di un altro è sospetta.
+remove_download() {
+  if [ -z "$(runuser -u "$(ls -ld "$1" | awk '{ print $3 }')" -- git -C "$1" status --porcelain --ignored 2>&1)" ]; then
+    rm -rf "${1:?}"
+  else
+    say "In $1 c'è qualcosa di tuo: l'ho lasciata."
+  fi
+}
+
+# Riempie di zeri lo spazio libero, poi lo restituisce. Il file perde il suo nome prima di crescere: comunque ci si fermi, lo spazio torna libero da solo.
+overwrite() {
+  local file=$ROOT/var/lib/.spazio-libero
+  exec 8>"$file"
+  rm "$file"
+  dd if=/dev/zero bs=4M status=progress >&8 || true
+  sync
+  exec 8>&-
 }
 
 # ----------------------------------------------------------------
@@ -875,6 +1035,7 @@ while [ $# -gt 0 ]; do
       ;;
     --si) IS_ASKING='' ;;
     --disinstalla) action=uninstall ;;
+    --elimina) action=eliminate ;;
     --aiuto | --help | -h) usage; exit ;;
     *) printf 'Non conosco «%s».\n\n' "$1" >&2; usage >&2; exit 2 ;;
   esac

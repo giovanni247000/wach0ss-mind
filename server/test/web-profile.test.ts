@@ -86,10 +86,10 @@ test('chi se ne va: chi resta ad amministrare, che cosa sparisce, che cosa si le
   assert.deepEqual([0, 1, 3].map((n) => waiting(n)[0]), [undefined, 'Un file che aspetta ancora di essere caricato da questo browser', '3 file che aspettano ancora di essere caricati da questo browser']);
 
   assert.equal(sharedNote(null), 'Conto i tuoi file…');
-  assert.equal(sharedNote({ files: null, playlists: null }), 'Sono i file, gli appuntamenti e le playlist che vedono anche altri.');
-  assert.equal(sharedNote({ files: { hidden: 5, shared: 0 }, playlists: { hidden: 1, shared: 0 } }), 'Ora non hai file condivisi: la scelta vale per gli appuntamenti che vedono anche altri.');
-  assert.equal(sharedNote({ files, playlists: { hidden: 0, shared: 3 } }), 'In questo momento: 12 file e 3 playlist, oltre agli appuntamenti che vedono anche altri.');
-  assert.equal(sharedNote({ files: { ...files, isPartial: true }, playlists: null }), 'In questo momento: più di 12 file, oltre agli appuntamenti che vedono anche altri.');
+  assert.equal(sharedNote({ files: null, playlists: null }), 'Sono i file, gli appuntamenti, le spese e le playlist che vedono anche altri.');
+  assert.equal(sharedNote({ files: { hidden: 5, shared: 0 }, playlists: { hidden: 1, shared: 0 } }), 'Ora non hai file condivisi: la scelta vale per gli appuntamenti e le spese che vedono anche altri.');
+  assert.equal(sharedNote({ files, playlists: { hidden: 0, shared: 3 } }), 'In questo momento: 12 file e 3 playlist, oltre agli appuntamenti e alle spese che vedono anche altri.');
+  assert.equal(sharedNote({ files: { ...files, isPartial: true }, playlists: null }), 'In questo momento: più di 12 file, oltre agli appuntamenti e alle spese che vedono anche altri.');
 
   const said_ = (more: object) => summary({ username: 'io', server: 'Casa', shared: 'transfer', ...more });
   assert.equal(said_({ kind: 'simple' }), 'Stai per eliminare l\'account io da Casa. I contenuti condivisi restano a chi amministra il server.');
@@ -116,7 +116,7 @@ test('il profilo di chi non amministra: chi è, quanto spazio usa, dove risponde
   assert.match(text(), /Chi lo gestisce può attivare l'accesso da fuori\./);
   assert.ok(text().includes(nass.ctx.tls!.fingerprint.slice(0, 4).toUpperCase()));
   for (const title of ['Privacy', 'Assistenza', 'Licenze']) assert.ok(main().all('summary').some((summary) => summary.textContent === title), title);
-  assert.match(text(), /in fondo a un appuntamento, scegli “Segnala a chi amministra”/);
+  assert.match(text(), /in fondo a un appuntamento o a una spesa, scegli “Segnala a chi amministra”/);
 
   // Arriva altro da un altro dispositivo: lo spazio si aggiorna da solo.
   nass.file(marco.id, 'due.txt', [], { content: 'x'.repeat(100) });
@@ -526,7 +526,7 @@ test('eliminare l\'account: prima si legge che cosa sparisce e che cosa resta, p
   await openWeb(t, nass, marco, '#/profilo');
   press('Elimina account');
   assert.match(said(), /Conto i tuoi file…/);
-  await until('contati', () => said().includes('In questo momento: 2 file e 1 playlist, oltre agli appuntamenti che vedono anche altri.'));
+  await until('contati', () => said().includes('In questo momento: 2 file e 1 playlist, oltre agli appuntamenti e alle spese che vedono anche altri.'));
   assert.match(said(), /I tuoi file privati: 3\n/);
   assert.match(said(), /Le tue cartelle e 1 playlist privata\n/);
   assert.match(said(), /I file restano 30 giorni nel cestino di chi amministra\./);

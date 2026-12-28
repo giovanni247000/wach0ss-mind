@@ -1,4 +1,4 @@
-import { classNotes, usable } from '../archive.js';
+import { classNotes, missingPart, usable } from '../archive.js';
 import { classPicker } from '../controls.js';
 import { once } from '../dialogs.js';
 import { h, swap } from '../dom.js';
@@ -21,7 +21,7 @@ export function openAssignment({ context, actions, onrights }, { listing, signal
     update();
   }) });
   const element = h('div', { class: 'assignment' }, place, reason, go);
-  const obstacle = () => (!listing().chosen.length ? 'Scegli i file da mettere nella stessa classe.' : !picker?.value.length ? 'Ora scegli la classe.' : '');
+  const obstacle = () => (!listing().chosen.length ? 'Scegli i file da mettere nella stessa classe.' : !picker?.value.length ? 'Ora scegli la classe.' : missingPart(usable(context, 'files'), picker.value));
 
   function update() {
     const { length: count } = listing().chosen;

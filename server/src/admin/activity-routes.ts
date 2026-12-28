@@ -6,14 +6,15 @@ import { check, id, oneOf, queryInt } from '../core/validate.ts';
 import { quietDetail } from './activity.ts';
 
 /** Che cosa si può chiedere di vedere: le azioni si chiamano "file.upload", "user.create"… */
-export const KINDS = { file: ['file'], event: ['event'], playlist: ['playlist'], auth: ['auth'], admin: ['user', 'class', 'settings', 'disk'], report: ['report'] } as const;
-const kindName = oneOf('file', 'event', 'playlist', 'auth', 'admin', 'report');
+export const KINDS = { file: ['file'], event: ['event'], expense: ['expense'], playlist: ['playlist'], auth: ['auth'], admin: ['user', 'class', 'settings', 'disk'], report: ['report'] } as const;
+const kindName = oneOf('file', 'event', 'expense', 'playlist', 'auth', 'admin', 'report');
 
 // `record` tace già ciò che è privato quando accade. Qui si guarda di nuovo com'è adesso: un appuntamento creato per sbaglio in una classe
 // condivisa e poi spostato in "Privato" non deve continuare a mostrare il titolo nelle righe vecchie. NULL = non c'è più.
 const SECRET = `CASE a.target_type
   WHEN 'file' THEN (SELECT ${isPrivate()} FROM files f WHERE f.id = a.target_id)
   WHEN 'event' THEN (SELECT c.scope <> 'shared' FROM events e JOIN classes c ON c.id = e.class_id WHERE e.id = a.target_id)
+  WHEN 'expense' THEN (SELECT c.scope <> 'shared' FROM expenses s JOIN classes c ON c.id = s.class_id WHERE s.id = a.target_id)
   WHEN 'playlist' THEN (SELECT NOT p.shared FROM playlists p WHERE p.id = a.target_id)
   ELSE 0 END`;
 

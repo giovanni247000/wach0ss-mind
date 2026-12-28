@@ -1,3 +1,4 @@
+import { asked, idsOf, missingPart, undivided } from './archive.js';
 import { tell } from './dialogs.js';
 import { h } from './dom.js';
 import { icon } from './icons.js';
@@ -190,30 +191,54 @@ export function searchBox({ label, value = '', onsearch, id }) {
 }
 
 /**
- * La scelta di una o più classi, tra quelle che si possono usare. La prima scelta è la principale.
+ * Le sottoclassi di una classe, sotto di lei.
+ * @param {{ name: string, klass: import('./parts.js').Class, markOf: (id: string) => 'all' | 'some' | 'none', onpick: (id: string) => void }} options
+ */
+export const partField = ({ name, klass, markOf, onpick }) => h('fieldset', { class: 'division', style: { '--c': klass.color } }, h('legend', {}, `Sottoclasse di ${klass.name}`),
+  klass.subclasses.map((part) => {
+    const input = h('input', { type: 'checkbox', id: `c-${name}-${part.id}`, checked: markOf(part.id) === 'all', onchange: () => onpick(part.id) });
+    input.indeterminate = markOf(part.id) === 'some';
+    return h('label', {}, input, h('span', {}, part.name));
+  }));
+
+/**
+ * La scelta di una o più classi, tra quelle che si possono usare, e delle loro sottoclassi. La prima scelta è la principale.
  * Se una di quelle di partenza non si può usare si riparte da nessuna: senza la personale, le altre da sole farebbero vedere il file a tutti.
  * @param {{
  *   name: string, legend: string, hint?: Child, classes: import('./parts.js').Class[], value?: string[], single?: boolean, required?: string,
- *   notes?: (ids: string[]) => string[], onpick?: (ids: string[]) => void,
- * }} options `required` è il messaggio se non se ne sceglie nessuna; `notes` dice che cosa comporta la scelta di adesso
+ *   notes?: (ids: string[], all: string[]) => string[], onpick?: (ids: string[]) => void,
+ * }} options `value`: le classi e poi le sottoclassi; `required` è il messaggio se non se ne sceglie nessuna, e allora di una classe divisa serve anche la sottoclasse; `notes` dice che cosa comporta la scelta di adesso: `ids` sono le classi, `all` anche le sottoclassi
  * @returns {import('./forms.js').Field}
  */
 export function classPicker({ name, legend, hint, classes, value = [], single = false, required, notes, onpick }) {
-  let current = value.every((id) => classes.some((klass) => klass.id === id)) ? value : [];
+  const known = idsOf(classes);
+  let current = value.every((id) => known.includes(id)) ? value : [];
   const problem = h('p', { class: 'problem', hidden: true });
   const about = h('div', { 'aria-live': 'polite' });
-  const explain = () => about.replaceChildren(...(notes?.(current) ?? []).map((text) => h('p', { class: 'hint' }, text)));
+  const explain = () => about.replaceChildren(...(notes?.(asked(classes, current).class_ids, current) ?? []).map((text) => h('p', { class: 'hint' }, text)));
   explain();
   const inputs = classes.map((klass) => h('input', {
     type: single ? 'radio' : 'checkbox', name, id: `c-${name}-${klass.id}`, value: klass.id, checked: current.includes(klass.id),
     onchange: (/** @type {any} */ event) => {
       const others = single ? [] : current.filter((id) => id !== klass.id);
-      current = event.currentTarget.checked ? [...others, klass.id] : others;
-      tell(problem, '');
-      explain();
-      onpick?.(current);
+      choose(event.currentTarget.checked ? [...others, klass.id] : others);
+      drawParts();
     },
   }));
+  /** Tolta una classe se ne vanno le sue sottoclassi. */
+  function choose(/** @type {string[]} */ ids) {
+    const { class_ids: classIds, subclass_ids: partIds } = asked(classes, ids);
+    const left = idsOf(classes.filter(({ id }) => classIds.includes(id)));
+    current = [...classIds, ...partIds.filter((id) => left.includes(id))];
+    tell(problem, '');
+    explain();
+    onpick?.(current);
+  }
+  const divisions = h('div', { class: 'divisions' });
+  const drawParts = () => divisions.replaceChildren(...classes.filter((klass) => current.includes(klass.id) && klass.subclasses?.length).map((klass) => partField({
+    name, klass, markOf: (id) => (current.includes(id) ? 'all' : 'none'), onpick: (id) => choose(current.includes(id) ? current.filter((other) => other !== id) : [...current, id]),
+  })));
+  drawParts();
   const options = classes.map((klass, i) => h('label', { class: 'class-option', title: klass.description || null }, inputs[i], tile(klass), h('span', { class: 'class-name' }, klass.name)));
   const filter = classes.length > 14 && searchBox({
     label: 'Cerca una classe', id: `c-${name}-cerca`,
@@ -224,21 +249,25 @@ export function classPicker({ name, legend, hint, classes, value = [], single = 
   }).element;
   return {
     name, input: inputs,
-    element: h('fieldset', { class: 'field' }, h('legend', {}, legend), hint && h('p', { class: 'hint' }, hint), filter, h('div', { class: 'class-options' }, options), about, problem),
+    element: h('fieldset', { class: 'field' }, h('legend', {}, legend), hint && h('p', { class: 'hint' }, hint), filter, h('div', { class: 'class-options' }, options), divisions, about, problem),
     get value() {
       return current;
     },
     set value(ids) {
       current = ids;
       inputs.forEach((input, i) => (input.checked = ids.includes(classes[i].id)));
+      drawParts();
       explain();
     },
     problem: (text) => tell(problem, text),
     valid() {
-      const text = required && !current.length ? required : '';
+      const text = !required ? '' : current.length ? missingPart(classes, current) : required;
       tell(problem, text);
       return !text;
     },
-    focus: () => (inputs.find((input) => input.checked) ?? inputs[0])?.focus(),
+    focus() {
+      const lack = required ? undivided(classes, current) : undefined;
+      (lack ? document.getElementById(`c-${name}-${lack.subclasses?.[0].id}`) : inputs.find((input) => input.checked) ?? inputs[0])?.focus();
+    },
   };
 }

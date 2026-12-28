@@ -1,6 +1,7 @@
 import { api, ApiError, keyring } from '../api.js';
-import { AREAS, PALETTE, PLACEHOLDERS, SCOPES, afterMoving, contents, destinations, hidesItems, isWider, scopeChange, scopeNote, templateExample, templateProblem } from '../classes.js';
-import { ask, toast, toastError } from '../dialogs.js';
+import { AREAS, PALETTE, PLACEHOLDERS, SCOPES, afterMoving, contents, destinations, ending, hidesItems, isWider, scopeChange, scopeNote, templateExample, templateProblem } from '../classes.js';
+import { iconButton } from '../controls.js';
+import { ask, tell, toast, toastError } from '../dialogs.js';
 import { h, swap } from '../dom.js';
 import { choice, colorField, field, form, iconField, menu, saveBar, valid } from '../forms.js';
 import { compare, counted } from '../format.js';
@@ -15,11 +16,12 @@ import { sortable } from '../sortable.js';
 /** @typedef {import('../grants.js').Area} Area */
 /** @typedef {import('../grants.js').Grant} Grant */
 /** @typedef {import('../grants.js').Scope} Scope */
-/** @typedef {{ name: string, color: string, icon: string, description: string, scope: Scope, name_template: string | null }} Identity */
+/** @typedef {{ name: string, color: string, icon: string, description: string, scope: Scope, name_template: string | null, subclasses: Part[] }} Identity */
+/** Una sottoclasse che si sta scrivendo: senza `id` è nuova. @typedef {{ id?: string, name: string, item_count?: number }} Part */
 
 const FIELDS = /** @type {const} */ (['name', 'color', 'icon', 'description', 'scope', 'name_template']);
 
-/** Le classi delle due aree, nell'ordine in cui le vedono tutti. */
+/** Le classi delle tre aree, nell'ordine in cui le vedono tutti. */
 export function classes(/** @type {Page} */ page) {
   page.heading('Classi');
   const spoken = h('p', { class: 'hidden-text', role: 'status' });
@@ -29,17 +31,17 @@ export function classes(/** @type {Page} */ page) {
   const view = remote(page, {
     topics: ['classes'],
     read: (signal) => api.get('/admin/classes', signal),
-    draw: ({ items }) => {
+    draw: ({ items, expense_classes: more = [] }) => {
       // Mentre si trascina, o finché resta uno spostamento da salvare, non si ridisegna: l'elemento sparirebbe da sotto il dito o tornerebbe indietro.
       if (waiting || view.element.querySelector('.sorting')) return undefined;
-      return /** @type {Area[]} */ (['files', 'calendar']).map((area) => areaSection(area, /** @type {AdminClass[]} */ (items).filter((klass) => klass.area === area)));
+      return /** @type {Area[]} */ (['files', 'calendar', 'expenses']).map((area) => areaSection(area, /** @type {AdminClass[]} */ ([...items, ...more]).filter((klass) => klass.area === area)));
     },
   });
 
   function areaSection(/** @type {Area} */ area, /** @type {AdminClass[]} */ items) {
     const list = h('ul', { class: 'rows' }, items.map((klass) => h('li', { class: 'sortable', 'data-id': klass.id },
       h('button', { type: 'button', class: 'grip', id: `sposta-${klass.id}`, 'aria-label': `Sposta ${klass.name}: frecce su e giù`, title: 'Trascina per cambiare l\'ordine' }),
-      h('a', { class: 'row', id: `classe-${klass.id}`, href: `#/classi/${klass.id}` }, tile(klass), h('span', { class: 'row-text' }, h('span', { class: 'row-name' }, klass.name), h('span', { class: 'hint' }, scopeNote(klass))),
+      h('a', { class: 'row', id: `classe-${klass.id}`, href: `#/classi/${klass.id}` }, tile(klass), h('span', { class: 'row-text' }, h('span', { class: 'row-name' }, klass.name), h('span', { class: 'hint' }, [scopeNote(klass), ...klass.subclasses.map(({ name }) => name)].join(' · '))),
         h('span', { class: 'number' }, contents(klass))))));
     sortable(list, (ids, moved, changed) => {
       if (!changed) return view.redraw();
@@ -47,10 +49,83 @@ export function classes(/** @type {Page} */ page) {
       spoken.textContent = `${items.find((klass) => klass.id === moved.dataset['id'])?.name}, posizione ${ids.indexOf(moved.dataset['id'] ?? '') + 1} di ${ids.length}`;
       queue = queue.then(() => api.put('/admin/classes/order', { area, ids })).catch(toastError).then(() => (--waiting ? undefined : view.load()));
     });
-    return section(AREAS[area].title, area === 'files' ? 'Un file ne ha una o più. L\'ordine è quello che vedono tutti.' : 'Un appuntamento ne ha una sola, che gli dà il colore.',
+    return section(AREAS[area].title, {
+      files: 'Un file ne ha una o più. L\'ordine è quello che vedono tutti.', calendar: 'Un appuntamento ne ha una sola, che gli dà il colore.',
+      expenses: 'Una spesa ne ha una sola, che decide chi la vede. Chi non può usarne nessuna non trova nemmeno la sezione Spese.',
+    }[area],
       items.length ? list : empty('Non ce n\'è ancora nessuna.'), h('div', { class: 'actions' }, h('a', { class: 'button', id: `nuova-${area}`, href: `#/classi/nuova?area=${area}` }, 'Nuova classe')));
   }
   page.body.append(view.element, spoken);
+}
+
+/** Come deve diventare l'elenco delle sottoclassi; `null` se non è cambiato. Una riga nuova lasciata vuota non conta. */
+function partChanges(/** @type {Part[]} */ parts, /** @type {Part[]} */ saved) {
+  const items = parts.filter(({ id, name }) => id || name.trim()).map(({ id, name }) => ({ ...(id ? { id } : {}), name: name.trim() }));
+  const removed = saved.flatMap(({ id = '' }) => (items.some((item) => item.id === id) ? [] : [id]));
+  return removed.length || items.length !== saved.length || items.some((item, i) => item.id !== saved[i].id || item.name !== saved[i].name) ? { items, removed } : null;
+}
+
+/** Le sottoclassi di una classe dei file: si scrivono, si trascinano, si tolgono. Scrive in `draft` e avvisa. */
+function partList(/** @type {{ draft: Identity, onchange: () => void }} */ { draft, onchange }) {
+  const box = h('div');
+  const problem = h('p', { class: 'problem', role: 'alert', hidden: true });
+  const obstacle = () => {
+    const names = (partChanges(draft.subclasses, [])?.items ?? []).map(({ name }) => name.toLocaleLowerCase('it'));
+    return names.includes('') ? 'Dai un nome a ogni sottoclasse, oppure toglila.' : new Set(names).size < names.length ? 'Due sottoclassi hanno lo stesso nome.' : '';
+  };
+  const change = (/** @type {Part[]} */ parts, focus = -1) => {
+    draft.subclasses = parts;
+    draw();
+    if (focus >= 0) document.getElementById(`sottoclasse-${focus}`)?.focus();
+    onchange();
+  };
+  /** Una riga vuota alla volta. */
+  const add = () => {
+    const { subclasses: parts } = draft;
+    change(parts.length && !parts[parts.length - 1].name.trim() ? parts : [...parts, { name: '' }], draft.subclasses.length - (parts.length && !parts[parts.length - 1].name.trim() ? 1 : 0));
+  };
+  const remove = async (/** @type {Part} */ part) => {
+    const count = part.item_count ?? 0;
+    const sure = !count || await ask({
+      title: `Eliminare la sottoclasse “${part.name}”?`, confirm: 'Elimina', danger: true, run: async () => {},
+      body: [h('p', {}, `Quando salvi, ${counted(count, 'file resta', 'file restano')} nella classe senza sottoclasse.`)],
+    });
+    if (sure) change(draft.subclasses.filter((other) => other !== part));
+  };
+  function draw() {
+    const { subclasses: parts } = draft;
+    const list = h('ul', { class: 'rows' }, parts.map((part, i) => h('li', { class: 'sortable part-line', 'data-id': String(i) },
+      h('button', { type: 'button', class: 'grip', id: `sposta-sottoclasse-${i}`, 'aria-label': `Sposta ${part.name || 'questa sottoclasse'}: frecce su e giù`, title: 'Trascina per cambiare l\'ordine' }),
+      h('input', {
+        type: 'text', id: `sottoclasse-${i}`, value: part.name, maxlength: 60, autocomplete: 'off', placeholder: 'Nome', 'aria-label': `Sottoclasse ${i + 1}`,
+        oninput: (/** @type {any} */ event) => {
+          part.name = event.currentTarget.value;
+          tell(problem, '');
+          onchange();
+        },
+        onkeydown: (/** @type {KeyboardEvent} */ event) => {
+          if (event.key !== 'Enter') return;
+          event.preventDefault();
+          add();
+        },
+      }),
+      !!part.item_count && h('span', { class: 'number' }, counted(part.item_count, 'file', 'file')),
+      iconButton({ icon: 'trash', label: `Elimina ${part.name || 'questa sottoclasse'}`, onclick: () => remove(part) }))));
+    sortable(list, (ids, moved, changed) => changed && change(ids.map((id) => parts[Number(id)])));
+    swap(box, parts.length > 0 && list);
+  }
+  draw();
+  /** @type {import('../forms.js').Field} */
+  const lines = {
+    name: 'subclasses', input: null, value: null, element: h('div', { class: 'part-list' }, box, problem, h('div', { class: 'actions' }, h('button', { type: 'button', id: 'nuova-sottoclasse', onclick: add }, 'Aggiungi una sottoclasse'))),
+    problem: (text) => tell(problem, text),
+    valid() {
+      tell(problem, obstacle());
+      return problem.hidden;
+    },
+    focus: () => document.getElementById('sottoclasse-0')?.focus(),
+  };
+  return lines;
 }
 
 /**
@@ -90,8 +165,10 @@ function identity({ area, draft, saved, userName, onchange }) {
     },
   }, token)));
 
+  const parts = partList({ draft, onchange });
+
   function draw() {
-    swap(preview, tile(draft), h('span', { class: 'row-text' }, h('span', { class: 'row-name' }, draft.name || 'Nuova classe'), h('span', { class: 'hint' }, scopeNote(draft))));
+    swap(preview, tile(draft), h('span', { class: 'row-text' }, h('span', { class: 'row-name' }, draft.name || 'Nuova classe'), h('span', { class: 'hint' }, scopeNote({ ...draft, area }))));
     const wrong = draft.name_template ? templateProblem(draft.name_template) : '';
     example.textContent = !draft.name_template ? 'Senza modello ogni file tiene il suo nome.' : wrong || `Esempio: ${templateExample(draft.name_template, { className: draft.name || 'Nuova classe', userName })}`;
     consequence.textContent = saved ? scopeChange(area, saved.scope, draft.scope) : '';
@@ -100,9 +177,10 @@ function identity({ area, draft, saved, userName, onchange }) {
   draw();
   return {
     scope,
-    fields: [name, description, scope, ...(area === 'files' ? [template] : [])],
+    fields: [name, description, scope, ...(area === 'files' ? [parts, template] : [])],
     elements: [
       section('Aspetto', 'Colore e icona sono ciò che si riconosce a colpo d\'occhio, dappertutto.', preview, name.element, colorField({ value: draft.color, onpick: (color) => set({ color }) }), iconField({ value: draft.icon, onpick: (icon) => set({ icon }) }), description.element),
+      area === 'files' && section('Sottoclassi', 'Facoltative. Se ce ne sono, chi carica un file in questa classe deve sceglierne una; i file che ci sono già restano senza, finché qualcuno non gliela dà.', parts.element),
       section('Riservatezza', null, scope.element, consequence),
       area === 'files' && section('Nome dei file', null, template.element, tokens, example),
     ],
@@ -117,15 +195,15 @@ const userRows = (/** @type {AdminUser[]} */ users, /** @type {AdminClass} */ kl
 
 /** Una classe nuova. I permessi si scelgono subito: una classe che nessuno vede sembra un guasto. */
 export function newClass(/** @type {Page} */ page) {
-  const area = page.query.get('area') === 'calendar' ? 'calendar' : 'files';
-  page.heading(area === 'files' ? 'Nuova classe per i file' : 'Nuova classe per il calendario', { back: ['#/classi', 'Classi'] });
+  const area = /** @type {Area[]} */ (['calendar', 'expenses']).find((one) => one === page.query.get('area')) ?? 'files';
+  page.heading(`Nuova classe per ${{ files: 'i file', calendar: 'il calendario', expenses: 'le spese' }[area]}`, { back: ['#/classi', 'Classi'] });
   page.body.append(remote(page, { rows: 8, read: readRights, draw: (data) => creation(page, area, data.users, data.classes) }).element);
 }
 
 function creation(/** @type {Page} */ page, /** @type {Area} */ area, /** @type {AdminUser[]} */ users, /** @type {AdminClass[]} */ others) {
   const used = new Set(others.filter((klass) => klass.area === area).map((klass) => klass.color.toUpperCase()));
   /** @type {Identity} */
-  const draft = { name: '', color: (PALETTE.find(([hex]) => !used.has(hex)) ?? PALETTE[0])[0], icon: area === 'files' ? 'document' : 'calendar', description: '', scope: 'shared', name_template: null };
+  const draft = { name: '', color: (PALETTE.find(([hex]) => !used.has(hex)) ?? PALETTE[0])[0], icon: { files: 'document', calendar: 'calendar', expenses: 'money' }[area], description: '', scope: 'shared', name_template: null, subclasses: [] };
   let done = false;
   /** Se la risposta si perde e si riprova, il server rende la stessa classe, e i permessi si salvano. */
   const keyFor = keyring();
@@ -133,8 +211,10 @@ function creation(/** @type {Page} */ page, /** @type {Area} */ area, /** @type 
   const picked = new Map();
   const people = users.filter((user) => user.role === 'member');
   const custom = h('div', { hidden: true });
+  // Quanto si spende non è affare di tutti: chi lo vede si sceglie, non si esclude.
+  const start = area === 'expenses' ? 'none' : 'contribute';
   const mode = choice({
-    name: 'mode', legend: 'Chi può usarla', value: 'contribute',
+    name: 'mode', legend: 'Chi può usarla', value: start,
     options: [
       { value: 'contribute', label: 'Tutti vedono e aggiungono', about: 'Ognuno modifica ed elimina soltanto i propri elementi.' },
       { value: 'read', label: 'Tutti vedono, nessuno aggiunge', about: 'A chi serve darai di più dopo.' },
@@ -148,7 +228,7 @@ function creation(/** @type {Page} */ page, /** @type {Area} */ area, /** @type 
   const drawPeople = () => {
     const klass = /** @type {AdminClass} */ ({ ...draft, id: '', area, name: draft.name || 'Nuova classe' });
     const list = levelList({
-      all: 'Imposta tutti', rows: userRows(people, klass, (user) => picked.get(user.id) ?? grantOf('contribute')),
+      all: 'Imposta tutti', rows: userRows(people, klass, (user) => picked.get(user.id) ?? grantOf(start)),
       onpick: (key, grant) => {
         picked.set(key, grant);
         list.show(key, grant, false);
@@ -172,10 +252,12 @@ function creation(/** @type {Page} */ page, /** @type {Area} */ area, /** @type 
     fields: look.fields, submit: 'Crea classe',
     send: async () => {
       const each = mode.value === 'custom';
-      const body = { area, ...draft, default_grant: each ? NOTHING : grantOf(mode.value) };
+      const { subclasses: parts, ...rest } = draft;
+      const wanted = partChanges(parts, []);
+      const body = { area, ...rest, ...(wanted ? { subclasses: { items: wanted.items } } : {}), default_grant: each ? NOTHING : grantOf(mode.value) };
       const klass = await api.post('/admin/classes', body, { key: keyFor(body) });
       done = true;
-      const grants = people.map((user) => ({ user_id: user.id, ...(picked.get(user.id) ?? grantOf('contribute')) })).filter((grant) => grant.view);
+      const grants = people.map((user) => ({ user_id: user.id, ...(picked.get(user.id) ?? grantOf(start)) })).filter((grant) => grant.view);
       try {
         if (each && grants.length) await api.put(`/admin/classes/${klass.id}/grants`, { grants });
         toast('Classe creata');
@@ -214,7 +296,7 @@ export function klass(/** @type {Page} */ page) {
 
 function editing(/** @type {Page} */ page, /** @type {AdminClass} */ saved, /** @type {AdminUser[]} */ users, /** @type {{ load: () => Promise<void>, redraw: () => void }} */ view) {
   /** @type {Identity} */
-  const draft = { name: saved.name, color: saved.color, icon: saved.icon, description: saved.description, scope: saved.scope, name_template: saved.name_template };
+  const draft = { name: saved.name, color: saved.color, icon: saved.icon, description: saved.description, scope: saved.scope, name_template: saved.name_template, subclasses: saved.subclasses.map((part) => ({ ...part })) };
   let initial = saved.default_grant;
   const edits = new Edits();
   const savedGrant = (/** @type {string} */ userId) => saved.grants.find((grant) => grant.user_id === userId) ?? NOTHING;
@@ -245,6 +327,8 @@ function editing(/** @type {Page} */ page, /** @type {AdminClass} */ saved, /** 
     /** @type {Record<string, unknown>} */
     const changes = {};
     for (const key of FIELDS) if (draft[key] !== saved[key]) changes[key] = draft[key];
+    const parts = partChanges(draft.subclasses, saved.subclasses);
+    if (parts) changes['subclasses'] = parts;
     if (!sameGrant(initial, saved.default_grant, draft.scope)) changes['default_grant'] = initial;
     return changes;
   }
@@ -268,13 +352,15 @@ function editing(/** @type {Page} */ page, /** @type {AdminClass} */ saved, /** 
         if (!Object.keys(changes).length) return;
         const now = await api.patch(`/admin/classes/${saved.id}`, changes);
         Object.assign(saved, Object.fromEntries(Object.keys(changes).map((name) => [name, now[name]])));
+        // Chi sta ancora scrivendo ritrova le sue righe, che adesso esistono.
+        for (const part of draft.subclasses) part.id ??= saved.subclasses.find(({ name }) => name === part.name.trim())?.id;
       };
       try {
         // Neanche per un istante qualcuno deve vedere più di quanto si sta scegliendo: se la classe si apre, prima i permessi; se si chiude, prima la classe.
         for (const step of isWider(saved.scope, draft.scope) ? [sendGrants, sendClass] : [sendClass, sendGrants]) await step();
       } catch (error) {
         if (!(error instanceof ApiError) || error.code !== 'class_in_use') throw error;
-        look.scope.problem(`Contiene ${counted(Number(error.details['count']), ...words)} di altre persone, nati privati: aprendola li vedrebbero tutti. Lasciala com'è e crea una classe nuova per ciò che vuoi condividere.`);
+        look.scope.problem(`Contiene ${counted(Number(error.details['count']), ...words)} di altre persone, ${ending(saved.area, 'nati privati: aprendola li', 'nate private: aprendola le')} vedrebbero tutti. Lasciala com'è e crea una classe nuova per ciò che vuoi condividere.`);
         look.scope.focus();
         return false;
       }
@@ -292,19 +378,20 @@ function editing(/** @type {Page} */ page, /** @type {AdminClass} */ saved, /** 
 function removal(/** @type {Page} */ page, /** @type {AdminClass} */ klass, /** @type {AdminClass[]} */ all, /** @type {AdminUser[]} */ users) {
   const { one, many } = AREAS[klass.area];
   const files = klass.area === 'files';
+  const them = ending(klass.area, 'li', 'le');
   const reserved = klass.scope !== 'shared';
   const targets = destinations(all, klass).sort((a, b) => compare(a.name, b.name));
   /** Un file condiviso può restare nelle altre classi che ha; un appuntamento ne ha una sola, e un elemento privato non deve finire dove lo vedono altri. */
   const optional = files && !reserved;
-  const nowhere = `Non c'è un'altra classe ${reserved ? 'altrettanto riservata ' : ''}in cui metterli: creane una prima.`;
+  const nowhere = `Non c'è un'altra classe ${reserved ? 'altrettanto riservata ' : ''}in cui metter${them}: creane una prima.`;
 
   const start = async () => {
     let required = klass.item_count > 0 && !optional;
     const target = field({
-      name: 'reassign_to', label: `Dove mettere ${files ? 'i file' : 'gli appuntamenti'}`,
+      name: 'reassign_to', label: `Dove mettere ${{ files: 'i file', calendar: 'gli appuntamenti', expenses: 'le spese' }[klass.area]}`,
       hint: reserved ? 'Contiene elementi privati: si possono spostare solo in una classe altrettanto riservata.' : null,
       input: menu({ options: [['', optional ? 'Da nessuna parte: restano nelle altre classi che hanno' : 'Scegli una classe…'], .../** @type {[string, string][]} */ (targets.map((other) => [other.id, other.name]))] }),
-      check: (value) => (value || !required ? '' : 'Scegli dove metterli.'),
+      check: (value) => (value || !required ? '' : `Scegli dove metter${them}.`),
       oninput: () => explain(),
     });
     const notes = h('div', { class: 'notes attention', role: 'status' });
@@ -315,12 +402,12 @@ function removal(/** @type {Page} */ page, /** @type {AdminClass} */ klass, /** 
       swap(notes, ...(chosen ? afterMoving(klass, chosen, users) : left).map((note) => h('p', {}, note)));
     };
     explain();
-    const inside = klass.item_count ? `Contiene ${contents(klass)}.` : hidesItems(klass) ? 'Non contiene appuntamenti tuoi.' : `Non contiene ${many}.`;
+    const inside = klass.item_count ? `Contiene ${contents(klass)}.` : hidesItems(klass) ? `Non contiene ${many} ${ending(klass.area, 'tuoi', 'tue')}.` : `Non contiene ${many}.`;
     const count = h('p', {}, inside, hidesItems(klass) && ' Se ne contiene di altre persone, da qui non si vedono.');
     const where = h('div', { hidden: !klass.item_count && !hidesItems(klass) }, targets.length ? [target.element, notes] : h('p', { class: 'attention' }, nowhere));
     const done = await ask({
       title: `Eliminare “${klass.name}”?`, confirm: 'Elimina classe', danger: true,
-      body: [h('p', {}, `La classe sparisce per tutti, con i suoi permessi. ${files ? 'I file restano nell\'archivio.' : 'Gli appuntamenti restano nel calendario.'}`), count, where],
+      body: [h('p', {}, `La classe sparisce per tutti, con i suoi permessi. ${{ files: 'I file restano nell\'archivio.', calendar: 'Gli appuntamenti restano nel calendario.', expenses: 'Le spese restano nei conti.' }[klass.area]}`), count, where],
       run: async () => {
         if (required && !targets.length) throw new ApiError(422, 'validation', nowhere);
         if (!valid([target])) throw new ApiError(422, 'validation', 'Manca una scelta.');
@@ -333,8 +420,8 @@ function removal(/** @type {Page} */ page, /** @type {AdminClass} */ klass, /** 
           where.hidden = false;
           explain();
           const left = Number(error.details['count']);
-          const what = reserved ? `Contiene ancora ${counted(left, `${one} privato`, `${many} privati`)}` : counted(left, `${one} resterebbe senza classe`, `${many} resterebbero senza classe`);
-          throw new ApiError(error.status, error.code, `${what}, ${files ? 'cestino compreso' : 'compresi quelli eliminati da poco'}: scegli dove metter${left === 1 ? 'lo' : 'li'}.`);
+          const what = reserved ? `Contiene ancora ${counted(left, `${one} ${ending(klass.area, 'privato', 'privata')}`, `${many} ${ending(klass.area, 'privati', 'private')}`)}` : counted(left, `${one} resterebbe senza classe`, `${many} resterebbero senza classe`);
+          throw new ApiError(error.status, error.code, `${what}, ${files ? 'cestino compreso' : ending(klass.area, 'compresi quelli eliminati da poco', 'comprese quelle eliminate da poco')}: scegli dove metter${left === 1 ? ending(klass.area, 'lo', 'la') : them}.`);
         }
       },
     });
@@ -343,6 +430,6 @@ function removal(/** @type {Page} */ page, /** @type {AdminClass} */ klass, /** 
     toast('Classe eliminata');
     location.hash = '#/classi';
   };
-  return section('Elimina', files ? 'I file non si cancellano: cambiano classe.' : 'Gli appuntamenti non si cancellano: cambiano classe.',
+  return section('Elimina', `${{ files: 'I file', calendar: 'Gli appuntamenti', expenses: 'Le spese' }[klass.area]} non si cancellano: cambiano classe.`,
     h('div', { class: 'actions' }, h('button', { type: 'button', class: 'danger-quiet', onclick: start }, 'Elimina classe…')));
 }

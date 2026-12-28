@@ -9,6 +9,7 @@ import { activity } from './pages/activity.js';
 import { calendar } from './pages/calendar.js';
 import { classes, klass, newClass } from './pages/classes.js';
 import { disks } from './pages/disks.js';
+import { expenses } from './pages/expenses.js';
 import { files } from './pages/files.js';
 import { music } from './pages/music.js';
 import { overview } from './pages/overview.js';
@@ -24,7 +25,7 @@ import { openUploads } from './uploads.js';
 
 /** @typedef {import('./parts.js').Context} Context */
 /** @typedef {import('./parts.js').Page} Page */
-/** @typedef {'everyone' | 'music' | 'admin'} Audience */
+/** @typedef {'everyone' | 'expenses' | 'music' | 'admin'} Audience */
 
 const HOME = '#/file';
 
@@ -37,6 +38,8 @@ const ROUTES = [
   ['file/*', 'file', files, 'everyone'],
   ['calendario', 'calendario', calendar, 'everyone'],
   ['calendario/*', 'calendario', calendar, 'everyone'],
+  ['spese', 'spese', expenses, 'expenses'],
+  ['spese/*', 'spese', expenses, 'expenses'],
   ['musica', 'musica', music, 'music'],
   ['musica/*', 'musica', music, 'music'],
   ['profilo', 'profilo', profile, 'everyone'],
@@ -54,7 +57,7 @@ const ROUTES = [
   ['impostazioni', 'impostazioni', settings, 'admin'],
 ];
 /** @type {[path: string, name: string, icon: string][]} */
-const SECTIONS = [['file', 'File', 'files'], ['calendario', 'Calendario', 'calendar'], ['musica', 'Musica', 'music']];
+const SECTIONS = [['file', 'File', 'files'], ['calendario', 'Calendario', 'calendar'], ['spese', 'Spese', 'expenses'], ['musica', 'Musica', 'music']];
 /** @type {[path: string, name: string, icon: string][]} */
 const ADMINISTRATION = [
   ['panoramica', 'Panoramica', 'overview'], ['dischi', 'Dischi', 'disk'], ['utenti', 'Utenti', 'users'], ['classi', 'Classi', 'classes'], ['permessi', 'Permessi', 'permissions'],
@@ -90,7 +93,9 @@ export function route(/** @type {string} */ hash) {
  */
 export function openShell(root, context, lost, signOut) {
   const { me, signal } = context;
-  const allowed = (/** @type {Audience} */ audience) => audience === 'everyone' || (audience === 'admin' ? me.role === 'admin' : me.can.music);
+  /** Le spese le trova chi vede almeno una delle loro classi; chi amministra anche prima, per crearle. */
+  const allowed = (/** @type {Audience} */ audience) =>
+    ({ everyone: () => true, expenses: () => me.role === 'admin' || context.expenseClasses.length > 0, music: () => me.can.music, admin: () => me.role === 'admin' })[audience]();
 
   /** Le voci che portano a una sezione: nel menu, e in basso su uno schermo stretto. @type {{ path: string, element: HTMLElement, count: HTMLElement }[]} */
   const links = [];
@@ -284,7 +289,7 @@ export function openShell(root, context, lost, signOut) {
     person.replaceChildren(avatar(me), h('span', { class: 'person-name' }, me.display_name));
     administration.hidden = me.role !== 'admin';
     // Tutta la voce, non il solo collegamento: il suo posto resterebbe vuoto.
-    for (const { path, element } of links) if (path === 'musica') /** @type {HTMLElement} */ (element.parentElement).hidden = !me.can.music;
+    for (const { path, element } of links) if (path === 'musica' || path === 'spese') /** @type {HTMLElement} */ (element.parentElement).hidden = !allowed(path === 'spese' ? 'expenses' : 'music');
     if (!allowed(audience)) go(HOME, { replace: true });
   };
   update();

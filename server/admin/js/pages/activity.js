@@ -31,7 +31,7 @@ export function activity(/** @type {import('../parts.js').Page} */ page) {
     `/admin/activity?${new URLSearchParams(Object.entries({ limit: String(PAGE), user: person.value, kind: kind.value, cursor: from ?? '' }).filter(([, value]) => value))}`;
 
   const view = remote(page, {
-    topics: ['files', 'folders', 'calendar', 'playlists', 'classes', 'users'], every: 3000, rows: 8,
+    topics: ['files', 'folders', 'calendar', 'expenses', 'playlists', 'classes', 'users'], every: 3000, rows: 8,
     read: async (signal) => {
       const [first, { users }] = await Promise.all([api.get(query(null), signal), api.get('/bootstrap', signal)]);
       return { first, users: /** @type {import('../people.js').User[]} */ (users).sort(byName) };

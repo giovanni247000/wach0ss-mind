@@ -65,16 +65,16 @@ gli appare in **"Da sistemare"** (`placed: false`).
 
 ### 2.2 Classi
 
-Le crea solo l'amministratore. Ce ne sono di due aree: `files` e `calendar`.
-Ogni file ha **almeno una** classe, ogni evento ne ha **esattamente una**.
+Le crea solo l'amministratore. Ce ne sono di tre aree: `files`, `calendar` e, dalla 1.2, `expenses` (§13).
+Ogni file ha **almeno una** classe, ogni evento e ogni spesa ne ha **esattamente una**.
 
 `scope` di una classe:
 
 | scope | area | significato |
 |---|---|---|
-| `shared` | entrambe | la vede chi ha il permesso `view` sulla classe |
+| `shared` | tutte | la vede chi ha il permesso `view` sulla classe |
 | `busy` | solo calendar | gli altri vedono solo "Occupato" con l'orario, senza dettagli |
-| `personal` | entrambe | ognuno vede soltanto i propri elementi |
+| `personal` | tutte | ognuno vede soltanto i propri elementi |
 
 ### 2.3 Permessi (grant)
 
@@ -102,6 +102,10 @@ type Grant = { view: boolean; add: boolean; edit: Level; delete: Level };
   smette di essere privato entra in quel momento, per gli altri, in tutte le classi che gli restano: serve `add` su ognuna.
 - L'insieme finale non può essere vuoto (422 `class_required`). Una classe che U non vede equivale a una che non esiste (422 `validation`).
 - `class_ids` contiene solo le classi che U può conoscere: quelle con `view` e (`scope=shared` oppure U è proprietario).
+- **Sottoclassi.** Una classe dei file può averne (un livello solo). Non hanno permessi, colore o icona loro: vale tutto ciò che vale per la classe, e `subclass_ids` contiene solo quelle
+  delle classi in `class_ids`. Di una classe un file può averne più d'una. Tolta la classe se ne vanno le sue; una sottoclasse di una classe che il file non ha, o che non esiste → 422 `validation`.
+  - Se la richiesta porta `subclass_ids`, di ogni classe divisa **che il file ancora non aveva** ne serve almeno una: altrimenti 422 `class_required`. Chi aveva già la classe senza sottoclasse può
+    restare così. Se la richiesta non lo porta (app fino alla 1.1, app File) la classe basta: il file entra senza, e quelle che aveva nelle classi che gli restano non cambiano.
 - Mettere il file in una propria cartella è sempre permesso a chi lo vede.
 
 **Eventi** (utente U, evento e, classe c):
@@ -136,15 +140,17 @@ type User = { id: string; username: string; display_name: string; color: string;
 type Can = { music: boolean; shared_playlists: boolean };
 
 type Class = {
-  id: string; area: "files" | "calendar"; name: string; color: string; icon: string; description: string;
+  id: string; area: "files" | "calendar" | "expenses"; name: string; color: string; icon: string; description: string;
   scope: "shared" | "busy" | "personal"; position: number;
   name_template: string | null;          // solo files, vedi 5.4
+  subclasses: { id: string; name: string }[];   // nell'ordine scelto; vuoto se la classe non è divisa, e sempre per calendario e spese (dalla 1.2)
   grant: Grant;                          // i permessi di chi chiede
 };
 
 type Folder = {
   id: string; parent_id: string | null; name: string;
   default_class_ids: string[];           // classi assegnate da sole ai file caricati qui, già senza quelle che non si possono usare (regola in 5.4)
+  default_subclass_ids: string[];        // le sottoclassi di quelle classi
   file_count: number;                    // file direttamente dentro, visibili
   created_at: number; updated_at: number;
 };
@@ -155,6 +161,7 @@ type File = {
   size: number; sha256: string;
   rev: number;                           // cresce SOLO quando cambia il contenuto, non per forza di uno; insieme all'id identifica i byte
   class_ids: string[];                   // la prima è la principale
+  subclass_ids: string[];                // le sottoclassi di quelle classi (2.3)
   owner_id: string;
   placed: boolean; folder_id: string | null;   // placed=true e folder_id=null → radice del mio albero
   fs_name: string;                       // nome unico dentro la cartella, per l'app File (5.7)
@@ -234,6 +241,7 @@ type Bootstrap = {
   me: User & { can: Can; quota_bytes: number | null; used_bytes: number; session_id: string };
   users: User[];          // anche i disattivati, per mostrare i nomi
   classes: Class[];       // solo quelle con view (tutte per l'admin), ordinate per area e position
+  expense_classes: Class[];   // quelle delle spese, a parte: le app fino alla 1.1 non conoscono la loro area e non leggerebbero più niente (dalla 1.2)
 };
 type Addresses = { local: string[]; remote: string | null };   // URL completi "https://192.168.1.20:8443"
 ```
@@ -263,8 +271,8 @@ type Session = { id: string; device_name: string; platform: string; app_version:
 
 - `GET /folders` → `{items: Folder[]}` (tutte, in ordine alfabetico: l'albero lo costruisce il client)
 - `GET /folders/{id}` → `Folder`
-- `POST /folders` `{name, parent_id, default_class_ids?}` → 201 `Folder`
-- `PATCH /folders/{id}` `{name?, parent_id?, default_class_ids?}` → `Folder`. Una cartella non può finire dentro sé stessa o una sua discendente (422),
+- `POST /folders` `{name, parent_id, default_class_ids?, default_subclass_ids?}` → 201 `Folder`
+- `PATCH /folders/{id}` `{name?, parent_id?, default_class_ids?, default_subclass_ids?}` → `Folder`. Una cartella non può finire dentro sé stessa o una sua discendente (422),
   e una dentro l'altra sono al massimo 40. `parent_id: null` la porta nella radice, `default_class_ids: null` toglie le classi predefinite.
 - `DELETE /folders/{id}` → 204. Elimina la cartella e le sottocartelle; **i file non si toccano** e tornano in "Da sistemare".
 
@@ -279,6 +287,7 @@ I nomi sono unici (senza distinguere maiuscole) dentro la stessa cartella → 40
 | `folder` | id, `root` (radice del mio albero), `unplaced` ("Da sistemare") |
 | `class` | id, ripetibile (`class=a&class=b`) |
 | `class_match` | `any` (predefinito) o `all` |
+| `subclass` | id, ripetibile: basta che il file ne abbia una. `none`, insieme a `class`: i file che in quella classe non ne hanno |
 | `unclassified` | `1` → solo i file senza classe |
 | `kind` | un valore di `File.kind`, ripetibile |
 | `owner` | id utente |
@@ -298,12 +307,12 @@ ovunque li abbia messi ciascun utente**. I filtri si sommano. Un cursore vale so
 
 ### 5.2 Modifiche
 
-- `PATCH /files/{id}` `{name?, class_ids?, modified_at?}` → `File`
+- `PATCH /files/{id}` `{name?, class_ids?, subclass_ids?, modified_at?}` → `File`
 - `PUT /files/{id}/placement` `{folder_id: string | null}` → `File`
 - `DELETE /files/{id}/placement` → `File` (torna in "Da sistemare")
 - `DELETE /files/{id}` → 204 (cestino)
-- `POST /files/batch` `{op, ids, folder_id?, class_ids?, mode?}` → `{ok: string[], failed: [{id, code, message}]}`
-  - `op`: `move` (usa `folder_id`), `unplace`, `classify` (usa `class_ids`; `mode`: `replace` predefinito, `add`, `remove`), `trash`, `restore`, `purge`
+- `POST /files/batch` `{op, ids, folder_id?, class_ids?, subclass_ids?, mode?}` → `{ok: string[], failed: [{id, code, message}]}`
+  - `op`: `move` (usa `folder_id`), `unplace`, `classify` (usa `class_ids` e `subclass_ids`; `mode`: `replace` predefinito, `add`, `remove`; con questi due `class_ids` può essere vuoto, per cambiare solo le sottoclassi), `trash`, `restore`, `purge`
   - massimo 500 id; ogni file è valutato da solo.
 
 I nomi vengono ripuliti: normalizzazione NFC, niente `/`, `\`, caratteri di controllo, punti iniziali; massimo 200 caratteri.
@@ -325,7 +334,7 @@ Dopo `trash_days` giorni i file vengono eliminati da soli.
 
 ```json
 { "client_ref": "uuid-del-client", "name": "IMG_0001.HEIC", "size": 2483021, "mime": "image/heic", "modified_at": 1766566800000,
-  "class_ids": ["…"], "folder_id": null, "sha256": null, "replace_file_id": null, "base_rev": null }
+  "class_ids": ["…"], "subclass_ids": ["…"], "folder_id": null, "sha256": null, "replace_file_id": null, "base_rev": null }
 ```
 
 → 201 `Upload`:
@@ -341,10 +350,11 @@ type Upload = { id: string; offset: number; size: number; expires_at: number; fi
   Se quel file per chi chiede non esiste più (permessi cambiati, eliminato) → 410 `upload_expired`, mai i suoi dati.
 - `folder_id`: una propria cartella, oppure `"unplaced"` per "Da sistemare" (come nell'elenco, 5.1); `null` o assente = radice del proprio albero (`placed: true`). Se la cartella sparisce
   prima della fine il file entra lo stesso, in "Da sistemare".
-- Se `class_ids` è vuoto si usano le `default_class_ids` della cartella, scartando quelle su cui l'utente non ha (più) `add`. Se non ne resta nessuna, **o se tra quelle scartate ce n'è una
+- Se `class_ids` è vuoto si usano le `default_class_ids` della cartella, con le sue `default_subclass_ids`, scartando quelle su cui l'utente non ha (più) `add`. Se non ne resta nessuna, **o se tra quelle scartate ce n'è una
   `personal`** (con le sole altre il file nascerebbe visibile a tutti): con `allow_unclassified` il file entra **senza classe**, visibile solo al proprietario finché non lo classifica;
   altrimenti 422 `class_required`.
-- **La classe è obbligatoria per le persone**: app, Condividi e pannello non fanno partire un caricamento senza almeno una classe, qualunque sia `allow_unclassified`.
+- **La classe è obbligatoria per le persone**: app, Condividi e pannello non fanno partire un caricamento senza almeno una classe, e senza una sottoclasse di quelle divise, qualunque sia
+  `allow_unclassified`. Non ne propongono mai una da sé. Se la cartella (o la pagina di una classe da cui si parte) le ha già, si trovano messe, e prima di partire si chiede se sono giuste.
   L'impostazione (predefinita `true`) esiste per l'app File, che non può chiederla: ciò che si copia lì aspetta in "Da classificare", con il numero in evidenza.
   Con `allow_unclassified: false` l'estensione File non propone come destinazione le cartelle senza `default_class_ids`.
 - `size: 0` termina subito (`file` valorizzato).
@@ -559,7 +569,7 @@ Una playlist ha al massimo 5000 brani, e una richiesta ne porta al massimo altre
 ```ts
 type AdminUser = User & { can: Can; quota_bytes: number | null; used_bytes: number; grants: (Grant & {class_id: string})[];
                           created_at: number; last_seen_at: number | null; has_password: boolean; invite_expires_at: number | null; session_count: number };
-type AdminClass = Omit<Class, "grant"> & { default_grant: Grant; item_count: number; grants: (Grant & {user_id: string})[] };
+type AdminClass = Omit<Class, "grant" | "subclasses"> & { subclasses: { id: string; name: string; item_count: number }[]; default_grant: Grant; item_count: number; grants: (Grant & {user_id: string})[] };
 type Invite = { code: string; expires_at: number;
                 link: string;              // nass://invite?…, per il QR
                 web_link: string | null;   // https://<sito>/i#…, si può toccare in qualunque chat; null se il server non conosce il sito dell'app
@@ -578,13 +588,16 @@ Impostazioni: `trash_days` 30, `allow_unclassified` `true`.
   I client inviano solo le righe modificate, così una schermata parziale o vecchia non tocca ciò che nessuno ha cambiato. La stessa classe due volte → 422.
 - `POST /admin/users/{id}/invite` → `Invite` (nuovo codice, 7 giorni; serve anche per una password dimenticata)
 - `DELETE /admin/users/{id}/sessions` → 204
-- `DELETE /admin/users/{id}` `{transfer_to}` → 204. `transfer_to` è un altro utente attivo; per sé stessi c'è `DELETE /me` (qui 422). Passano a lui file, eventi e playlist
+- `DELETE /admin/users/{id}` `{transfer_to}` → 204. `transfer_to` è un altro utente attivo; per sé stessi c'è `DELETE /me` (qui 422). Passano a lui file, eventi, spese e playlist
   condivisi, cestino compreso. I file **privati** passano all'amministratore che esegue l'operazione, che poteva già aprirli: mai a un altro membro.
-  Spariscono eventi `personal`/`busy`, cartelle, playlist private e caricamenti aperti.
-- `GET /admin/classes` → `{items: AdminClass[]}`. `item_count` non comprende il cestino. Per i file conta anche quelli privati degli altri; per una classe `busy` o `personal` del calendario
-  solo gli eventi di chi chiede e quelli a cui è invitato, perché gli altri non li può vedere.
-- `POST /admin/classes` `{area, name, color, icon, description?, scope?, name_template?, default_grant?}` → 201 `AdminClass`. `default_grant` viene dato a tutti gli utenti esistenti e a quelli futuri.
-- `PATCH /admin/classes/{id}` `{name?, color?, icon?, description?, scope?, name_template?, default_grant?}` → `AdminClass` (`default_grant` vale solo per i nuovi utenti; per lo `scope` vedi §2.3)
+  Spariscono eventi `personal`/`busy`, spese `personal`, cartelle, playlist private e caricamenti aperti.
+- `GET /admin/classes` → `{items: AdminClass[], expense_classes: AdminClass[]}`: quelle delle spese a parte, come in `/bootstrap`. `item_count` non comprende il cestino. Per i file conta anche quelli privati degli altri; per una classe `busy` o `personal` del calendario
+  solo gli eventi di chi chiede e quelli a cui è invitato, perché gli altri non li può vedere; per una `personal` delle spese solo le proprie.
+- `POST /admin/classes` `{area, name, color, icon, description?, scope?, name_template?, subclasses?, default_grant?}` → 201 `AdminClass`. `default_grant` viene dato a tutti gli utenti esistenti e a quelli futuri.
+- `PATCH /admin/classes/{id}` `{name?, color?, icon?, description?, scope?, name_template?, subclasses?, default_grant?}` → `AdminClass` (`default_grant` vale solo per i nuovi utenti; per lo `scope` vedi §2.3)
+  - `subclasses`: `{items: {id?, name}[], removed?: id[]}`. `items` è l'elenco nell'ordine voluto: senza `id` se ne crea una, a meno che ci sia già con quel nome; una che manca da `items` e da
+    `removed` resta, in fondo, perché può averla appena creata qualcun altro. I file di una tolta restano nella classe. Al massimo 100, nomi fino a 60 caratteri, diversi tra loro (409 `name_taken`).
+    Solo per le classi dei file.
 - `PUT /admin/classes/{id}/grants` `{grants: (Grant & {user_id})[]}` → `AdminClass`. Come sopra: cambiano solo gli utenti inviati.
 - `PUT /admin/classes/order` `{area, ids}` → 204
 - `DELETE /admin/classes/{id}?reassign_to=<id>` → 204. `reassign_to` è un'altra classe della stessa area.
@@ -601,16 +614,16 @@ Impostazioni: `trash_days` 30, `allow_unclassified` `true`.
 - `GET /admin/stats` → `{disk: {total, free}, files: {count, bytes}, trash: {count, bytes}, by_kind: [{kind, count, bytes}], by_class: [{class_id, count, bytes}], by_user: [{user_id, count, bytes}], server: {version, node, platform, arch, uptime, started_at, last_backup_at: number | null, nightly_backup: boolean}}`.
   `last_backup_at` è l'ultima copia fatta con `nass copia` su un altro disco; `nightly_backup` dice se deve partire da sola ogni notte. Chi amministra va avvisato quando la copia manca, e
   quando ha più di 3 giorni se parte ogni notte o più di 30 se si fa a mano
-- `GET /admin/activity?user=&kind=&limit=&cursor=` → `Page<Activity>`. `kind`: `file`, `event`, `playlist`, `auth`, `admin` (utenti, classi, impostazioni e dischi), `report` (segnalazioni)
+- `GET /admin/activity?user=&kind=&limit=&cursor=` → `Page<Activity>`. `kind`: `file`, `event`, `expense`, `playlist`, `auth`, `admin` (utenti, classi, impostazioni e dischi), `report` (segnalazioni)
 
 ```ts
 type Activity = { id: string; at: number; user_id: string | null; action: string; target_type: string | null; target_id: string | null; target_name: string | null; detail: object };
 ```
 
 `action`: `auth.login auth.login_failed auth.invite_accepted auth.password_changed file.upload file.replace file.rename file.classify file.trash file.restore
-file.purge event.create event.update event.delete playlist.create playlist.delete user.create user.update user.grants user.invite user.delete
+file.purge event.create event.update event.delete expense.create expense.update expense.delete playlist.create playlist.delete user.create user.update user.grants user.invite user.delete
 class.create class.update class.grants class.delete settings.update disk.archive disk.adopt disk.backup disk.no_backup disk.import disk.cleanup
-report.file report.event report.playlist`.
+report.file report.event report.expense report.playlist`.
 Togliere una data, o una data e le successive, è `event.update` con `detail` `{scope, occurrence, removed: true}`: `event.delete` vuol dire che è sparito l'evento intero.
 Creare una persona scrive solo `user.create`, anche se nasce con un invito e dei permessi.
 
@@ -634,7 +647,7 @@ event: change
 data: {"topics":["files"],"origin":"<session_id di chi ha fatto la modifica>"}
 ```
 
-`topics`: `files`, `folders`, `calendar`, `playlists`, `classes`, `me` (permessi o profilo cambiati → rifare `/bootstrap`), `users`, `disks` (solo a chi amministra, §12).
+`topics`: `files`, `folders`, `calendar`, `expenses`, `playlists`, `classes`, `me` (permessi o profilo cambiati → rifare `/bootstrap`), `users`, `disks` (solo a chi amministra, §12).
 È solo un segnale: i dati si richiedono con le rotte normali. Arriva soltanto a chi è interessato dalla modifica. Verso lo stesso dispositivo passano almeno 2 secondi tra un segnale e l'altro: il
 primo parte subito, i seguenti si uniscono, e se vengono da sessioni diverse `origin` è `null`.
 L'app, l'app File e Condividi usano la stessa sessione: `origin` non va usato per ignorare un segnale.
@@ -676,12 +689,12 @@ Se alla riconnessione arriva 401 `unauthorized`, la sessione è finita.
 
 "Segnala a chi amministra": per avvisare che una cosa messa da un'altra persona non dovrebbe stare lì.
 
-`{type: "file" | "event" | "playlist", id, reason: "inappropriate" | "privacy" | "rights" | "other", note?, occurrence?}` → 204. `note`: un testo di al massimo 500 caratteri.
+`{type: "file" | "event" | "expense" | "playlist", id, reason: "inappropriate" | "privacy" | "rights" | "other", note?, occurrence?}` → 204. `note`: un testo di al massimo 500 caratteri.
 `occurrence`: di un evento che si ripete, la data che si ha davanti: può avere un titolo suo.
 
 - 404 se chi segnala non vede l'elemento, e quindi anche per un file nel cestino o un evento che gli appare solo come "Occupato"; 403 se è suo. Per una playlist, chi non ha `can.music`
   riceve sempre 403, come dalle rotte della sezione 7.
-- Scrive `report.file`, `report.event` o `report.playlist` nel registro delle attività, con `{reason, note?, owner_id, occurrence?}` in `detail`: `owner_id` è di chi è l'elemento. Se è
+- Scrive `report.file`, `report.event`, `report.expense` o `report.playlist` nel registro delle attività, con `{reason, note?, owner_id, occurrence?}` in `detail`: `owner_id` è di chi è l'elemento. Se è
   privato mancano il nome e `occurrence`, ma il resto c'è: sono parole di chi segnala, e chi amministra non può aprire un appuntamento privato.
 - La stessa segnalazione, ripetuta nelle 24 ore, si scrive una volta sola.
 - L'elemento non cambia. A chi l'ha messo non arriva nulla, a meno che amministri: gli amministratori ricevono il segnale dal vivo `users`.
@@ -854,7 +867,7 @@ male lasciando qualcosa a metà, va prima ripreso o lasciato perdere: fino ad al
 
 ### 12.4 Copiare in Mind i file di un disco
 
-`POST /admin/disks/import` `{part, path: string[], names: string[] | null, class_ids: string[]}`. `path` è una cartella del disco, `names` quali sue voci (al massimo 10.000): file, o cartelle con
+`POST /admin/disks/import` `{part, path: string[], names: string[] | null, class_ids: string[], subclass_ids?: string[]}`. `path` è una cartella del disco, `names` quali sue voci (al massimo 10.000): file, o cartelle con
 tutto ciò che contengono. `null` vuol dire tutte. Sul disco non cambia nulla.
 
 ```ts
@@ -879,7 +892,7 @@ type Import = {
   `found.files`.
 - Sono di chi li importa, e finiscono in una sua cartella con il nome del disco, con dentro le stesse cartelle, tranne quelle vuote: se c'è già si usa quella. I nomi si ripuliscono come sempre
   (5.2), ciò che sul disco sta più in fondo di 40 cartelle resta nell'ultima possibile, e la data è quella che il file ha sul disco.
-- `class_ids` vale per tutti, con le regole di un caricamento (5.4): quando le classi sono obbligatorie un elenco vuoto è 422 `class_required`, e la prima dà il modello del nome. Le
+- `class_ids`, con `subclass_ids`, vale per tutti, con le regole di un caricamento (5.4): quando le classi sono obbligatorie un elenco vuoto è 422 `class_required`, e la prima dà il modello del nome. Le
   `default_class_ids` delle cartelle qui non contano.
 - **Rifarla non fa doppioni**, nemmeno dopo mesi o dopo aver riattaccato il disco: un file si riconosce dal disco, dal posto, dalla dimensione e dalla data. Quindi, se si ferma a metà, si rifà e
   continua da lì. Un file cambiato sul disco entra come file nuovo, e quello di prima resta; uno eliminato per sempre entra di nuovo. Ognuno ha i suoi: due persone che importano lo stesso disco
@@ -928,3 +941,57 @@ I `code` di un `Reason`, con ciò che portano con sé:
 | `not_starting` | con i file nuovi il server non parte |
 | `quota` | solo in `import.error`: `needed`, `room` |
 | `failed` | tutto il resto: il motivo è nel registro del computer |
+
+## 13. Spese (dalla 1.2)
+
+Le spese fatte e gli abbonamenti che si rinnovano da soli. Un server di prima non ha `expense_classes` in `/bootstrap`: lì i client non mostrano niente.
+
+```ts
+type Repeat = { unit: "week" | "month" | "year"; every: number };      // 1–60: {unit: "month", every: 3} = ogni tre mesi
+type ExpenseCore = {
+  title: string; class_id: string;     // una classe dell'area expenses
+  amount: number;                      // in centesimi, da 1 a 100.000.000.000. Di un abbonamento è il prezzo di adesso
+  currency: "CHF"|"EUR"|"USD"|"GBP"|"SEK"|"NOK"|"DKK"|"PLN"|"CZK"|"RON"|"CAD"|"AUD";
+  date: string;                        // quando si è speso, o la prima volta che si paga l'abbonamento
+  notes: string;
+  repeat: Repeat | null;               // null = una spesa fatta una volta sola
+  ends_on: string | null;              // l'ultimo giorno in cui può ancora rinnovarsi, compreso; solo con repeat
+  reminder: number | null;             // quanti giorni prima (0–60) avvisare CHI CHIEDE: ognuno ha il suo, e gli altri non lo vedono
+  people: string[];                    // gli id di chi ha contribuito, al massimo 50; vuoto = non indicato
+};
+type Expense = ExpenseCore & {
+  id: string; owner_id: string; rev: number; created_at: number; updated_at: number; can: { edit: boolean; delete: boolean };
+  past_prices: { until: string; amount: number }[];   // i prezzi di prima, dal più vecchio: valgono per i rinnovi che vengono prima di until
+  next_on: string | null;              // la prossima volta che si paga, da oggi compreso; null se non ce n'è più una
+  charges: { date: string; amount: number }[];        // che cosa si è pagato, o si pagherà, nel periodo chiesto
+  former_people: number;               // quante altre persone avevano contribuito e non hanno più un account
+};
+```
+
+**Permessi.** Come per gli eventi, senza `busy`: si vede una spesa se si ha `view` sulla classe e la classe è `shared`, oppure la spesa è propria. Quelle `personal` degli altri non le vede
+nemmeno chi amministra. Per cambiare classe servono `edit` e `delete` su quella vecchia e `add` su quella nuova; in una `personal` può metterla solo il proprietario.
+
+- `GET /expenses?from=YYYY-MM-DD&to=YYYY-MM-DD` → `{items: Expense[]}`: le spese fatte in quei giorni e **tutti** gli abbonamenti, anche conclusi; dalla più recente. Al massimo 1100 giorni e
+  20.000 spese (oltre, 422 su `to`)
+- `GET /expenses?query=` → `{items: Expense[]}`: di qualunque data, con tutte le parole cercate nel titolo o nelle note; al massimo 200. `charges` contiene solo la prima data
+- `GET /expenses/{id}` → `Expense`. `charges` è tutto ciò che si è pagato finora
+- `POST /expenses` `ExpenseCore` → 201 `Expense` (serve `add` sulla classe). `notes`, `repeat`, `ends_on`, `reminder` e `people` possono mancare
+- `PATCH /expenses/{id}` `{…campi da cambiare, amount_from?, rev?}` → `Expense`. Con `rev` diverso da quello attuale 409 `conflict` e `details.current_rev`
+- `PUT /expenses/{id}/reminder` `{days: number | null}` → `Expense`. Basta vedere la spesa
+- `DELETE /expenses/{id}` → 204
+- `POST /expenses/{id}/restore` → `Expense` (entro 30 giorni; può farlo chi poteva eliminarla)
+
+**Quando si paga.** I rinnovi si contano sempre dalla prima data: un abbonamento cominciato il 31 si paga l'ultimo giorno dei mesi più corti e poi torna al 31; il 29 febbraio, negli anni normali,
+diventa il 28. "Oggi" è il giorno di chi chiede (`Time-Zone`).
+
+**Un prezzo nuovo.** `amount` con `amount_from` vale da quel giorno: i rinnovi di prima restano al prezzo che avevano, e un aumento non cambia i conti dei mesi passati. Con `amount_from` uguale
+alla prima data il prezzo nuovo vale da sempre. Senza `amount_from` si corregge il prezzo di adesso, che vale dall'ultimo cambio. Senza più `repeat` spariscono `ends_on` e i prezzi di prima.
+
+**Chi ha contribuito.** Persone del server, scelte da chi può modificare la spesa; aggiungerne una sospesa è un 422 su `people`. Contribuire non dà il permesso di vedere: quello resta della
+classe. I client dividono ogni importo in parti uguali tra `people.length + former_people` persone; i centesimi che avanzano vanno ai primi di `people`, che arriva sempre nello stesso ordine.
+Chi elimina l'account esce da `people` ed entra in `former_people`: così la sua parte non passa agli altri.
+
+**Avvisi.** Sono notifiche locali, come i promemoria del calendario: l'app legge le spese dei prossimi giorni e programma un avviso alle 9 del mattino, `reminder` giorni prima di ogni data in
+`charges`. Vale anche per una spesa sola che deve ancora arrivare.
+
+Ogni valuta fa conto a sé: il server non converte e non somma.

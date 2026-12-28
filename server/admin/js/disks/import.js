@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { classNotes, isPrivate, usable } from '../archive.js';
+import { asked, classNotes, isPrivate } from '../archive.js';
 import { ask, dialog, problemLine } from '../dialogs.js';
 import { h } from '../dom.js';
 import { hrefOf } from '../files/address.js';
@@ -9,7 +9,7 @@ import { form } from '../forms.js';
 import { icon } from '../icons.js';
 import { readRights } from '../parts.js';
 import { names as peopleNames } from '../people.js';
-import { classField, proposal } from '../uploads/class-field.js';
+import { classField } from '../uploads/class-field.js';
 import { act, cancelButton, meter, slot, steady } from './pieces.js';
 import { isGoing } from './state.js';
 import { diskWith, lacking, nameOf, remaining, thingOf, whyNot } from './words.js';
@@ -55,7 +55,7 @@ export async function askImport(desk, disk, { part, path, names, words }) {
     return rights ? [audience(ids, rights, context.me.id), ...(ids.length > 1 ? classNotes(all, ids) : [])] : classNotes(all, ids);
   };
   const done = await dialog(`Copiare ${words} in Mind?`, (close) => {
-    const classes = classField(context, { value: proposal([], usable(context, 'files').map(({ id }) => id)), notes, onpick: () => {}, signal: open.signal });
+    const classes = classField(context, { notes, onpick: () => {}, signal: open.signal });
     // Chi vede che cosa si sa un attimo dopo: intanto si può già scegliere.
     void readRights(open.signal).then((read) => {
       rights = read;
@@ -64,7 +64,7 @@ export async function askImport(desk, disk, { part, path, names, words }) {
     return [form({
       fields: [classes], submit: 'Copia in Mind', class: 'group', actions: [cancelButton(close)],
       send: async () => {
-        await desk.send('post', '/admin/disks/import', { part, path, names, class_ids: classes.value }, { disk });
+        await desk.send('post', '/admin/disks/import', { part, path, names, ...asked(context.classes, classes.value) }, { disk });
         close(true);
       },
     }, classes.element, h('p', {}, `Finiscono in File, nella tua cartella “${disk.title}”: dentro rifaccio le cartelle ${thingOf(disk).of}. Quelli che hai già copiato non si ripetono.`))];

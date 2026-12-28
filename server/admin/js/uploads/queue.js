@@ -87,7 +87,8 @@ export class Queue {
   }
   /** Quelli a cui servono altre classi, e che avevano le stesse: erano stati scelti insieme, e insieme si sistemano. */
   companions(/** @type {Job} */ job) {
-    return this.failed.filter((other) => other.remedy === 'classes' && other.classIds.join() === job.classIds.join());
+    const idsOf = (/** @type {Job} */ { classIds, subclassIds = [] }) => [...classIds, ...subclassIds].join();
+    return this.failed.filter((other) => other.remedy === 'classes' && idsOf(other) === idsOf(job));
   }
 
   // ---------------------------------------------------------------- Comandi
@@ -118,10 +119,10 @@ export class Queue {
   }
 
   /** Dà altre classi a dei file rifiutati. */
-  reclass(/** @type {Job[]} */ jobs, /** @type {string[]} */ classIds) {
+  reclass(/** @type {Job[]} */ jobs, /** @type {string[]} */ classIds, /** @type {string[]} */ subclassIds = []) {
     const old = new Set(jobs);
     // Un invio nuovo: riprendendo quello di prima il server terrebbe anche le classi di prima.
-    this.jobs = this.jobs.map((one) => (old.has(one) ? newJob({ ...one, ref: unique(), id: null, isAsked: false, classIds }) : one));
+    this.jobs = this.jobs.map((one) => (old.has(one) ? newJob({ ...one, ref: unique(), id: null, isAsked: false, classIds, subclassIds }) : one));
     void this.#abandon([...old]);
     this.wake();
   }

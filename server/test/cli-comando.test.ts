@@ -23,6 +23,9 @@ test('dalla cartella scaricata con git si installa con un comando solo', () => {
   const refused = spawnSync('bash', [script, '--boh'], { encoding: 'utf8' });
   assert.deepEqual([refused.status, refused.stdout], [2, '']);
   assert.ok(existsSync(join(top, 'docs/INSTALLAZIONE.md')));
+  // E con uno solo si elimina: chi non amministra il computer non ci riesce, e chi non risponde non perde nulla.
+  const removed = spawnSync('bash', [join(top, 'elimina.sh')], { encoding: 'utf8', input: '' });
+  assert.match(removed.stdout + removed.stderr, /Serve sudo: {2}sudo bash \S+\/install\.sh --elimina|Non ho toccato nulla/);
   for (const name of ['install.sh', 'nass', 'annuncio.sh', 'certificato.sh', 'ritorno.sh', 'ricollega.sh']) assert.ok(statSync(join(DEPLOY, name)).mode & 0o111, name);
   // Con lo stesso sito in tutti e due i modi di installare, gli inviti si aprono con un tocco.
   const site = /^NASS_SITE_URL=(https:\/\/\S+)$/m.exec(readFileSync(join(DEPLOY, 'nass.env'), 'utf8'))![1]!;

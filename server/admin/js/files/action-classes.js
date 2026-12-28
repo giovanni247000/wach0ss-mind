@@ -1,4 +1,4 @@
-import { isPrivate } from '../archive.js';
+import { idsOf, isPrivate, undivided } from '../archive.js';
 import { number } from '../format.js';
 
 // Le regole con cui il server accetta un cambio di classi (docs/API.md, 2.3): servono a non proporre ciò che verrebbe rifiutato, e a dire prima chi vedrà i file dopo.
@@ -47,17 +47,16 @@ export function refusal(/** @type {Rights} */ rights, /** @type {Item} */ item, 
 export const canGoBack = (/** @type {Rights} */ rights, /** @type {Item} */ item, /** @type {string[]} */ after) =>
   refusal(rights, { ...item, class_ids: after, can: { ...item.can, edit: staysEditable(rights, item, after) } }, item.class_ids) === '';
 
-/** Le classi che si stanno scegliendo per uno o più file, prima di salvarle. */
-export class Selection {
+/** Ciò che si mette e si toglie a uno o più file insieme: `idsOf` dice che cosa ha già ognuno. */
+class Marks {
   /** Nell'ordine in cui sono state scelte. @type {string[]} */
   added = [];
   /** @type {string[]} */
   removed = [];
-  /** Solo per un file: la classe che gli dà il colore. */
-  main = '';
 
-  constructor(/** @type {Item[]} */ items) {
+  constructor(/** @type {Item[]} */ items, /** @type {(item: Item) => string[]} */ had) {
     this.items = items;
+    this.had = had;
   }
 
   /** Quanti file la avranno. @returns {'all' | 'some' | 'none'} */
@@ -67,7 +66,7 @@ export class Selection {
     return count === 0 ? 'none' : count === this.items.length ? 'all' : 'some';
   }
   #owners(/** @type {string} */ id) {
-    return this.items.filter((item) => item.class_ids.includes(id)).length;
+    return this.items.filter((item) => this.had(item).includes(id)).length;
   }
 
   /** Da alcuni a tutti, a nessuno, a tutti. */
@@ -78,14 +77,49 @@ export class Selection {
     if (wasOnAll && owners) this.removed.push(id);
     if (!wasOnAll && owners < this.items.length) this.added.push(id);
   }
+  after(/** @type {Item} */ item) {
+    const before = this.had(item);
+    return [...before.filter((id) => !this.removed.includes(id)), ...this.added.filter((id) => !before.includes(id))];
+  }
+}
+
+/** Le classi che si stanno scegliendo per uno o più file, prima di salvarle. */
+export class Selection extends Marks {
+  /** Solo per un file: la classe che gli dà il colore. */
+  main = '';
+
+  constructor(/** @type {Item[]} */ items) {
+    super(items, (item) => item.class_ids);
+    this.parts = new Marks(items, (item) => item.subclass_ids ?? []);
+  }
 
   /** Le classi che avrà un file, la principale per prima. */
-  result(/** @type {Item} */ { class_ids: before }) {
-    const ids = [...before.filter((id) => !this.removed.includes(id)), ...this.added.filter((id) => !before.includes(id))];
+  result(/** @type {Item} */ item) {
+    const ids = this.after(item);
     return ids.includes(this.main) ? [this.main, ...ids.filter((id) => id !== this.main)] : ids;
   }
+  /** Le sottoclassi che avrà un file: solo quelle delle classi che gli restano. */
+  partsOf(/** @type {Item} */ item, /** @type {Class[]} */ classes) {
+    const after = this.result(item);
+    const left = idsOf(classes.filter(({ id }) => after.includes(id)));
+    return this.parts.after(item).filter((id) => left.includes(id));
+  }
+  /** La classe divisa che qualche file prenderebbe, o terrebbe, senza una sottoclasse. Chi era già così può restarci. */
+  lacking(/** @type {Class[]} */ classes) {
+    for (const item of this.items) {
+      const had = [...item.class_ids, ...(item.subclass_ids ?? [])];
+      const lack = undivided(classes.filter((klass) => !undivided([klass], had)), [...this.result(item), ...this.partsOf(item, classes)]);
+      if (lack) return lack;
+    }
+    return undefined;
+  }
+  /** Tolta una classe, delle sue sottoclassi non resta niente da dire. */
+  forget(/** @type {Class} */ { subclasses = [] }) {
+    const isLeft = (/** @type {string} */ id) => !subclasses.some((part) => part.id === id);
+    [this.parts.added, this.parts.removed] = [this.parts.added.filter(isLeft), this.parts.removed.filter(isLeft)];
+  }
   get isChanged() {
-    return this.items.some((item) => this.result(item).join() !== item.class_ids.join());
+    return this.items.some((item) => this.result(item).join() !== item.class_ids.join()) || this.parts.added.length + this.parts.removed.length > 0;
   }
   /** Qualche file resterebbe senza classi. */
   get isIncomplete() {
@@ -96,6 +130,7 @@ export class Selection {
   review(/** @type {Rights} */ rights) {
     if (this.added.every((id) => this.items.some((item) => canPut(rights, id, item)))) return;
     [this.added, this.removed, this.main] = [[], [], ''];
+    [this.parts.added, this.parts.removed] = [[], []];
   }
 
   /** Si può cambiare? Con più file basta che valga per uno: degli altri dirà il server, per nome. */

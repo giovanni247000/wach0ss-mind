@@ -42,7 +42,7 @@ export async function deleteAccount(/** @type {import('../parts.js').Context} */
   const shared = choice({
     name: 'shared', legend: 'I contenuti condivisi con gli altri', value: 'transfer', options: [
       { value: 'transfer', label: 'Lasciali a chi amministra il server', about: 'Gli altri continuano a trovarli.' },
-      { value: 'delete', label: 'Elimina anche quelli', about: `Playlist e appuntamenti spariscono subito, per tutti. I file restano ${counted(server.trash_days, 'giorno', 'giorni')} nel cestino di chi amministra.` },
+      { value: 'delete', label: 'Elimina anche quelli', about: `Playlist, appuntamenti e spese spariscono subito, per tutti. I file restano ${counted(server.trash_days, 'giorno', 'giorni')} nel cestino di chi amministra.` },
     ],
   });
   const lost = h('ul', { class: 'bullets' });
@@ -86,7 +86,7 @@ export async function deleteAccount(/** @type {import('../parts.js').Context} */
       h('p', { class: 'hint' }, `Non c'è nessun'altra persona su ${server.name}: eliminando l'account si svuota il server, che torna da configurare. Restano solo le copie di sicurezza fatte su altri dischi e, se hai spostato i file di Mind, quelli rimasti nel posto di prima: eliminali da “Dischi” prima di continuare.`),
     ] : [
       heading('Spariscono subito, senza cestino'), lost,
-      h('p', { class: 'hint' }, 'Nomi e appuntamenti restano ancora per un paio di settimane nelle copie che il server fa ogni notte. Quelle fatte da chi lo gestisce possono conservare tutto più a lungo.'),
+      h('p', { class: 'hint' }, 'Nomi, appuntamenti e spese restano ancora per un paio di settimane nelle copie che il server fa ogni notte. Quelle fatte da chi lo gestisce possono conservare tutto più a lungo.'),
       shared.element, note, heir?.element,
     ]));
   }

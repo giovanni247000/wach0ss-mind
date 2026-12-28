@@ -145,7 +145,7 @@ test('due configurazioni insieme: una vince, l\'altra riceve setup_done', async 
   assert.deepEqual(replies.map((r) => r.status).sort(), [200, 409]);
   assert.equal(code(replies.find((r) => r.status === 409)!), 'setup_done');
   assert.equal(nass.ctx.db.get('SELECT count(*) AS n FROM users')!['n'], 1);
-  assert.equal(nass.ctx.db.get('SELECT count(*) AS n FROM classes')!['n'], 9);
+  assert.equal(nass.ctx.db.get('SELECT count(*) AS n FROM classes')!['n'], 12);
 });
 
 test('configurazione: campi sbagliati, classi iniziali facoltative, codice cambiato dal comando nass', async (t) => {
@@ -416,7 +416,7 @@ test('bootstrap: solo le classi che si possono vedere, e tutte le persone', asyn
   nass.file(ada.id, 'b.txt', [docs], { content: 'x'.repeat(40) });
   nass.ctx.db.run('UPDATE files SET trashed_at = 1 WHERE owner_id = ?', bea.id);
   const boot = await bea.ok(200, 'GET', '/bootstrap');
-  assert.deepEqual(Object.keys(boot).sort(), ['classes', 'me', 'server', 'users']);
+  assert.deepEqual(Object.keys(boot).sort(), ['classes', 'expense_classes', 'me', 'server', 'users']);
   assert.deepEqual(Object.keys(boot.server).sort(), ['addresses', 'allow_unclassified', 'features', 'fingerprint', 'id', 'name', 'trash_days', 'version']);
   assert.match(boot.server.fingerprint, /^[0-9a-f]{64}$/);
   assert.ok(boot.server.addresses.local.length > 0);
@@ -428,9 +428,9 @@ test('bootstrap: solo le classi che si possono vedere, e tutte le persone', asyn
   });
   assert.deepEqual(boot.users.map((u: any) => [u.username, u.active, Object.keys(u).length]), [['ada', true, 6], ['bea', true, 6], ['ciro', false, 6]]);
   assert.deepEqual(boot.classes, [
-    { id: mine, area: 'calendar', name: 'Privato', color: '#0B6B74', icon: 'box', description: '', scope: 'busy', position: 0, name_template: null, grant: GRANT },
+    { id: mine, area: 'calendar', name: 'Privato', color: '#0B6B74', icon: 'box', description: '', scope: 'busy', position: 0, name_template: null, subclasses: [], grant: GRANT },
     {
-      id: docs, area: 'files', name: 'Documenti', color: '#0B6B74', icon: 'box', description: '', scope: 'shared', position: 0, name_template: '{data} {nome}',
+      id: docs, area: 'files', name: 'Documenti', color: '#0B6B74', icon: 'box', description: '', scope: 'shared', position: 0, name_template: '{data} {nome}', subclasses: [],
       grant: { ...GRANT, edit: 'all' },
     },
   ]);

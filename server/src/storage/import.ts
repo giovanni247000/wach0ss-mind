@@ -79,6 +79,7 @@ export interface Order {
   /** Le voci scelte di quella cartella; null: tutte. */
   names: string[] | null;
   class_ids: string[];
+  subclass_ids: string[];
 }
 
 /** L'importazione in corso, o l'ultima finita finché non se ne chiude l'avviso. Una alla volta, e solo in memoria: se il server si riavvia si rifà, e continua. */
@@ -485,7 +486,7 @@ class Run {
     }
     this.#person();
     const parcel = {
-      client_ref: this.#refOf(path, file), name: cleanName(file.name) || 'Senza nome', size, class_ids: this.order.class_ids, folder_id: this.#places.at(path),
+      client_ref: this.#refOf(path, file), name: cleanName(file.name) || 'Senza nome', size, class_ids: this.order.class_ids, subclass_ids: this.order.subclass_ids, folder_id: this.#places.at(path),
       modified_at: this.#dateOf(modified_at),
     };
     await take(this.#ctx, this.#sender, parcel, this.#pieces([...path, file.name], first));

@@ -14,7 +14,7 @@ import { archive, AS_NODE, FLAGS, type Ran } from './cli-help.ts';
 // Un Linux finto per provare gli script di deploy/ su qualunque computer: una cartella al posto della radice, e cli-linux.sh al posto dei comandi che
 // cambierebbero il sistema. Node, il server e il comando `nass` sono quelli veri.
 
-const NAMES = 'id useradd userdel chown dpkg dpkg-query apt-get apt-cache systemd-escape findmnt lsblk mount umount chattr udevadm flock systemctl systemd-run journalctl ufw curl install sleep'.split(' ');
+const NAMES = 'id useradd userdel chown dpkg dpkg-query apt-get apt-cache systemd-escape findmnt lsblk mount umount chattr udevadm flock systemctl systemd-run journalctl ufw curl install sleep apt-mark runuser dd'.split(' ');
 
 /** Una porta libera adesso, per un server che partirà in un altro processo. */
 export function freePort(): Promise<number> {

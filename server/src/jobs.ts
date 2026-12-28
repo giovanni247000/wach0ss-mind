@@ -4,6 +4,7 @@ import { removeExpiredSessions } from './auth/sessions.ts';
 import { dailyBackup } from './backup.ts';
 import { purgeDeletedEvents } from './calendar/model.ts';
 import type { Ctx } from './core/context.ts';
+import { purgeDeletedExpenses } from './expenses/model.ts';
 import { cleanOrphans, cleanUploads, shiftUploads } from './files/cleanup.ts';
 import { trimJournal } from './files/sync.ts';
 import { purgeExpired, shiftTrash } from './files/trash.ts';
@@ -49,6 +50,7 @@ const CLEANING: Job[] = [
   ['contenuti senza riga', cleanOrphans],
   ['diario della sincronizzazione', trimJournal],
   ['eventi eliminati', purgeDeletedEvents],
+  ['spese eliminate', purgeDeletedExpenses],
   ['sessioni scadute', removeExpiredSessions],
   ['inviti scaduti', removeExpiredInvites],
   ['registro delle attività', trimActivity],
@@ -76,6 +78,7 @@ const MARGIN = 2000;
 const DATES = [
   'UPDATE invites SET created_at = created_at + :delta, expires_at = expires_at + :delta WHERE created_at BETWEEN :since AND :until',
   'UPDATE events SET deleted_at = deleted_at + :delta WHERE deleted_at BETWEEN :since AND :until',
+  'UPDATE expenses SET deleted_at = deleted_at + :delta WHERE deleted_at BETWEEN :since AND :until',
   'UPDATE sessions SET last_used_at = last_used_at + :delta WHERE last_used_at BETWEEN :since AND :until',
 ];
 

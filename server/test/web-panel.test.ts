@@ -459,11 +459,11 @@ test('utenti: disattivare, scollegare, nuovo invito, eliminare; prima si legge c
   check();
   const said = () => read(dialog()!);
   assert.equal(document.activeElement.textContent, 'Annulla');
-  assert.match(said(), /Passano a te i file, gli appuntamenti e le playlist condivisi, compresi quelli nel cestino\./);
+  assert.match(said(), /Passano a te i file, gli appuntamenti, le spese e le playlist condivisi, compresi quelli nel cestino\./);
   set(control('A chi passano le cose condivise'), 'Sofia');
-  assert.match(said(), /Passano a Sofia i file, gli appuntamenti e le playlist condivisi/);
+  assert.match(said(), /Passano a Sofia i file, gli appuntamenti, le spese e le playlist condivisi/);
   assert.match(said(), /Passano a te i suoi file privati, che potevi già aprire\./);
-  assert.match(said(), /Spariscono per sempre i suoi appuntamenti nelle classi personali e “Occupato”, le sue cartelle \(non i file che contengono\), le playlist non condivise e i caricamenti a metà\./);
+  assert.match(said(), /Spariscono per sempre i suoi appuntamenti nelle classi personali e “Occupato”, le sue spese nelle classi personali, le sue cartelle \(non i file che contengono\), le playlist non condivise e i caricamenti a metà\./);
   assert.match(said(), /I 2,4 GB che occupa conteranno nello spazio di chi li riceve\./);
   press('Elimina per sempre');
   await until('elenco', () => page.location.hash === '#/utenti' && !text().includes('Marco Bassi') && text().includes('Sofia'));

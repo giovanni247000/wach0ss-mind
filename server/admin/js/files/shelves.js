@@ -81,11 +81,11 @@ export const aboutLines = (/** @type {(string | false | null | undefined)[]} */ 
  * @param {Context} context @param {Library} library @param {Pick<View, 'place' | 'id'>} view
  * @returns {{ to: import('../uploads.js').Destination, barred: string, name: string }}
  */
-export function destinationOf(context, library, { place, id }) {
+export function destinationOf(context, library, { place, id, part }) {
   const reason = usable(context, 'files').length ? '' : `${noClassReason(context)}.`;
   if (place === 'class') {
     const klass = context.classes.find((one) => one.id === id);
-    return { to: { folderId: null, classIds: [/** @type {string} */ (id)] }, name: klass?.name ?? '', barred: reason || (klass?.grant.add ? '' : `Non puoi mettere file nella classe ${klass?.name ?? ''}.`) };
+    return { to: { folderId: null, classIds: [/** @type {string} */ (id), ...(part && part !== 'none' ? [part] : [])] }, name: klass?.name ?? '', barred: reason || (klass?.grant.add ? '' : `Non puoi mettere file nella classe ${klass?.name ?? ''}.`) };
   }
   const folder = place === 'folder' ? library.find(id) : undefined;
   return { to: { folderId: folder?.id ?? null }, name: folder?.name ?? ROOT, barred: reason };

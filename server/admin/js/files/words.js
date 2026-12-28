@@ -1,4 +1,4 @@
-import { KINDS } from '../archive.js';
+import { KINDS, partNames, titleOf } from '../archive.js';
 import { DAY, briefly, bytes, counted, deadline } from '../format.js';
 import { dateOf } from './order.js';
 
@@ -65,12 +65,12 @@ export function wordsOf(item, { context, library, style: { view, detail, order, 
   const fate = detail === 'trash' ? fateOf(context, item) : null;
   const about = fate
     ? [fate.who && `eliminato da ${fate.who}`, `sparisce ${fate.when}`, size]
-    : [all.length ? both(all.map(({ name }) => name)) : 'senza classe', detail === 'archive' && `in ${place}`, size, date.short];
+    : [all.length ? both(all.map((klass) => titleOf(klass, item.subclass_ids))) : 'senza classe', detail === 'archive' && `in ${place}`, size, date.short];
   return {
     // Dove ci sono solo file da classificare, scriverlo su ognuno non direbbe nulla.
     name: item.name, color: all[0]?.color, isLoose: !item.class_ids.length && view.place !== 'unclassified',
-    // Nell'elenco di una classe ripeterla su ogni riga non direbbe nulla.
-    classes: all.filter(({ id }) => view.place !== 'class' || id !== view.id).map(({ name, color }) => ({ name, color })),
+    // Nell'elenco di una classe ripeterla su ogni riga non direbbe nulla: di lei si leggono solo le sottoclassi.
+    classes: all.map((klass) => ({ name: view.place === 'class' && klass.id === view.id ? partNames(klass, item.subclass_ids) : titleOf(klass, item.subclass_ids), color: klass.color })).filter(({ name }) => name),
     owner, place, isPlaced: item.placed, size, date, modified, created, fate, everyone: everyone?.(item) ?? '',
     spoken: [item.name, ...about, owner && `di ${owner.name}`].filter(Boolean).join(', '),
   };

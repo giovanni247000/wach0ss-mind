@@ -10,7 +10,7 @@ import { cleanName, fileSortKey, nameKey, searchKey, splitExt } from '../core/na
 import type { AuthUser } from '../core/router.ts';
 import { needsAnalysis } from '../media/kinds.ts';
 import { changeFiles } from './changes.ts';
-import { requireFile, templateName, type Kind, type MediaInfo, type StoredFile } from './model.ts';
+import { requireFile, setSubclasses, templateName, type Kind, type MediaInfo, type StoredFile } from './model.ts';
 
 // Che cosa nasce da un caricamento finito: un file nuovo, o la nuova versione di uno che c'è già (docs/API.md, 5.4).
 
@@ -26,6 +26,8 @@ export interface Upload {
   modified_at: number | null;
   /** Elenco JSON. Vuoto: il file entra senza classe. */
   class_ids: string;
+  /** Elenco JSON. Alla fine contano solo quelle che ci sono ancora, di una classe del file. */
+  subclass_ids: string;
   /** `null` = la radice, `UNPLACED` = "Da sistemare". */
   folder_id: string | null;
   sha256: string | null;
@@ -132,6 +134,7 @@ function createFile(ctx: Ctx, user: AuthUser, { origin, tz, isFromDisk }: Sender
       trashed_at: null, trashed_by: null, version_of: null, media: null, media_state: needsAnalysis(kind, mime) ? 'pending' : 'none', has_thumbnail: 0,
     });
     classIds.forEach((classId, i) => ctx.db.run('INSERT INTO file_classes (file_id, class_id, position) VALUES (?, ?, ?)', id, classId, i));
+    setSubclasses(ctx, id, JSON.parse(upload.subclass_ids) as string[]);
     // Una cartella sparita mentre arrivavano i byte non ferma il file, che resta da sistemare.
     const folder = upload.folder_id;
     const hasPlace = folder === null || (folder !== UNPLACED && ctx.db.get('SELECT 1 FROM folders WHERE id = ? AND user_id = ?', folder, user.id));
@@ -173,6 +176,7 @@ function keepVersion(ctx: Ctx, user: AuthUser, before: Row, tz: string): void {
   insertFile(ctx, { ...before, id, name, rev: 1, updated_at: now, trashed_at: now, trashed_by: user.id, version_of: before['id'] });
   const pair = { id, file: before['id'] as string };
   ctx.db.run('INSERT INTO file_classes (file_id, class_id, position) SELECT :id, class_id, position FROM file_classes WHERE file_id = :file', pair);
+  ctx.db.run('INSERT INTO file_subclasses (file_id, subclass_id) SELECT :id, subclass_id FROM file_subclasses WHERE file_id = :file', pair);
   ctx.db.run('INSERT INTO placements (user_id, file_id, folder_id, placed_at) SELECT user_id, :id, folder_id, placed_at FROM placements WHERE file_id = :file', pair);
   if (before['media_state'] === 'pending') ctx.db.afterCommit(() => ctx.media.enqueue(id));
 }

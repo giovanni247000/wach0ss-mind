@@ -1,3 +1,4 @@
+import { titleOf } from '../archive.js';
 import { iconButton, moreButton } from '../controls.js';
 import { h, swap } from '../dom.js';
 import { icon } from '../icons.js';
@@ -146,7 +147,7 @@ export function openEntries(/** @type {Source} */ { context, library, menu }) {
     const old = known.get(idOf(thing));
     /** @type {any} */
     const words = thing.item ? wordsOf(thing.item, { context, library, style: now })
-      : { contents: library.contents(thing.folder), place: spread ? library.path(thing.folder.parent_id) : '', classes: classesOf(context, thing.folder.default_class_ids).map(({ name, color }) => ({ name, color })) };
+      : { contents: library.contents(thing.folder), place: spread ? library.path(thing.folder.parent_id) : '', classes: classesOf(context, thing.folder.default_class_ids).map((klass) => ({ name: titleOf(klass, thing.folder.default_subclass_ids), color: klass.color })) };
     const text = JSON.stringify([words, thing.item ? [thing.item.rev, thing.item.kind, thing.item.has_thumbnail] : thing.folder.name]);
     if (old?.text === text) return Object.assign(old, { thing });
     const element = /** @type {HTMLElement} */ (thing.item ? fileEntry(thing.item, words, now, !!folders) : folderEntry(thing.folder, words, now));

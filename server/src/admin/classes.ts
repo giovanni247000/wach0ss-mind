@@ -1,4 +1,4 @@
-import { addableClasses, eventAccess, grantedClasses, NO_GRANT, viewer, type Area, type Grant, type Scope } from '../access/grants.ts';
+import { addableClasses, canSeeExpense, eventAccess, grantedClasses, NO_GRANT, viewer, type Area, type Grant, type Scope } from '../access/grants.ts';
 import { changeEvents, purgeDeletedEvents } from '../calendar/model.ts';
 import type { Ctx } from '../core/context.ts';
 import { jsonList, type Row } from '../core/db.ts';
@@ -7,12 +7,18 @@ import { newId } from '../core/ids.ts';
 import { nameKey } from '../core/names.ts';
 import { created, type AuthUser, type Req, type Router } from '../core/router.ts';
 import { check, color, id, list, nullable, object, oneOf, optional, str, type Check } from '../core/validate.ts';
+import { changeExpenses, purgeDeletedExpenses } from '../expenses/model.ts';
 import { touchFolders } from '../files/changes.ts';
 import { record } from './activity.ts';
 import {
   admins, asAdmin, changeManyFiles, grantColumn, grantRows, grantRule, label, maybe, readGrants, rightsChanged, setGrant, tell, type Role,
 } from './users.ts';
 
+/** Una divisione dentro una classe dei file: permessi, colore e icona sono quelli della classe. */
+export interface SubclassJson {
+  id: string;
+  name: string;
+}
 export interface ClassJson {
   id: string;
   area: Area;
@@ -23,8 +29,11 @@ export interface ClassJson {
   scope: Scope;
   position: number;
   name_template: string | null;
+  /** Nell'ordine deciso da chi amministra. */
+  subclasses: SubclassJson[];
 }
 export interface AdminClass extends ClassJson {
+  subclasses: (SubclassJson & { item_count: number })[];
   default_grant: Grant;
   item_count: number;
   grants: (Grant & { user_id: string })[];
@@ -39,7 +48,7 @@ const reserve = (scope: Scope): number => SCOPES.indexOf(scope);
 
 // ---------------------------------------------------------------- Controlli sui dati in arrivo
 
-const area = oneOf('files', 'calendar');
+const area = oneOf('files', 'calendar', 'expenses');
 const note = str({ max: 500 });
 const icon = str({ pattern: new RegExp(`^(?:${ICONS.replaceAll(' ', '|')})$`), message: 'Scegli una delle icone proposte.' });
 
@@ -56,52 +65,78 @@ const template: Check<string | null> = nullable((value) => {
   return text === '' ? null : words.reduce((clean, rule) => rule(clean), text);
 });
 
+/** Come deve diventare l'elenco: chi ha un id cambia nome o posto, chi non ce l'ha nasce, `removed` sparisce. */
+const DIVISION = object({ items: list(object({ id: optional(id), name: label(60) }), { max: 100 }), removed: optional(list(id)) });
+type Division = ReturnType<typeof DIVISION>;
+
 const NEW_CLASS = object({
   area, name: label(60), color, icon, description: maybe(note), scope: maybe(oneOf(...SCOPES)), name_template: optional(template), default_grant: maybe(grantRule),
+  subclasses: optional(DIVISION),
 });
 const CLASS_PATCH = object({
   name: optional(label(60)), color: optional(color), icon: optional(icon), description: maybe(note), scope: optional(oneOf(...SCOPES)),
-  name_template: optional(template), default_grant: optional(grantRule),
+  name_template: optional(template), default_grant: optional(grantRule), subclasses: optional(DIVISION),
 });
 
-/** Ciò che dipende dall'area: "Occupato" esiste solo nel calendario, il modello di nome solo per i file. */
-function checkArea(kind: Area, scope: Scope | null | undefined, nameTemplate: string | null | undefined): void {
-  if (kind === 'files' && scope === 'busy') throw invalid({ scope: 'Per i file si può scegliere solo tra condivisa e personale.' });
-  if (kind === 'calendar' && nameTemplate) throw invalid({ name_template: 'Il modello di nome vale solo per le classi dei file.' });
+/** Ciò che dipende dall'area: "Occupato" esiste solo nel calendario, il modello di nome e le sottoclassi solo per i file. */
+function checkArea(kind: Area, { scope, name_template: nameTemplate, subclasses }: Pick<ReturnType<typeof CLASS_PATCH>, 'name_template' | 'subclasses'> & { scope?: Scope | null | undefined }): void {
+  if (kind !== 'calendar' && scope === 'busy') throw invalid({ scope: `Per ${kind === 'files' ? 'i file' : 'le spese'} si può scegliere solo tra condivisa e personale.` });
+  if (kind !== 'files' && subclasses?.items.length) throw invalid({ subclasses: 'Le sottoclassi valgono solo per le classi dei file.' });
+  if (kind !== 'files' && nameTemplate) throw invalid({ name_template: 'Il modello di nome vale solo per le classi dei file.' });
 }
 
 // ---------------------------------------------------------------- Lettura
 
+/** Le sottoclassi di `c`, nell'ordine, come elenco JSON; `more` aggiunge qualcosa a ognuna. */
+const subclassList = (more = ''): string =>
+  `(SELECT json_group_array(json_object('id', s.id, 'name', s.name${more})) FROM (SELECT id, name FROM subclasses WHERE class_id = c.id ORDER BY position, id) s) AS subclasses`;
+const WITH_COUNT = `, 'item_count', (SELECT count(*) FROM file_subclasses x JOIN files f ON f.id = x.file_id WHERE x.subclass_id = s.id AND f.trashed_at IS NULL)`;
+
 const classJson = (row: Row): ClassJson => ({
   id: row['id'], area: row['area'], name: row['name'], color: row['color'], icon: row['icon'], description: row['description'],
   scope: row['scope'], position: row['position'], name_template: row['name_template'],
+  subclasses: JSON.parse(row['subclasses']),
+});
+
+/**
+ * Le app fino alla 1.1 conoscono solo file e calendario, e una classe di un'altra area le fermerebbe: quelle delle spese viaggiano sempre
+ * a parte, in `expense_classes`.
+ */
+interface Classes<T> {
+  classes: T[];
+  expense_classes: T[];
+}
+const apart = <T extends { area: Area }>(all: T[]): Classes<T> => ({
+  classes: all.filter((klass) => klass.area !== 'expenses'), expense_classes: all.filter((klass) => klass.area === 'expenses'),
 });
 
 /** Le classi che una persona può conoscere, con i suoi permessi. */
-export function knownClasses(ctx: Ctx, user: Pick<AuthUser, 'id' | 'role'>): (ClassJson & { grant: Grant })[] {
-  const granted = new Map([...grantedClasses(ctx.db, user, 'files'), ...grantedClasses(ctx.db, user, 'calendar')]);
-  return ctx.db.all('SELECT * FROM classes ORDER BY area, position, id').flatMap((row) => {
+export function knownClasses(ctx: Ctx, user: Pick<AuthUser, 'id' | 'role'>): Classes<ClassJson & { grant: Grant }> {
+  const granted = new Map((['files', 'calendar', 'expenses'] as const).flatMap((kind) => [...grantedClasses(ctx.db, user, kind)]));
+  return apart(ctx.db.all(`SELECT c.*, ${subclassList()} FROM classes c ORDER BY c.area, c.position, c.id`).flatMap((row) => {
     const found = granted.get(row['id']);
     return found ? [{ ...classJson(row), grant: found.grant }] : [];
-  });
+  }));
 }
 
 // Per i file si conta sull'indice e si toglie il cestino: chi amministra può aprire tutto il resto, e verificarlo file per file costerebbe dieci volte tanto.
-// Degli eventi altrui in "Occupato" e "Personale" non si dice nemmeno quanti sono.
+// Degli eventi altrui in "Occupato" e "Personale", e delle spese altrui in "Personale", non si dice nemmeno quanti sono.
 const ITEMS = `CASE c.area
   WHEN 'files' THEN (SELECT count(*) FROM file_classes x WHERE x.class_id = c.id)
     - (SELECT count(*) FROM files f CROSS JOIN file_classes x ON x.file_id = f.id AND x.class_id = c.id WHERE f.trashed_at IS NOT NULL)
-  ELSE (SELECT count(*) FROM events e WHERE e.class_id = c.id AND e.deleted_at IS NULL AND ${eventAccess} = 2) END`;
+  WHEN 'calendar' THEN (SELECT count(*) FROM events e WHERE e.class_id = c.id AND e.deleted_at IS NULL AND ${eventAccess} = 2)
+  ELSE (SELECT count(*) FROM expenses s WHERE s.class_id = c.id AND s.deleted_at IS NULL AND ${canSeeExpense}) END`;
 
 function adminClasses(ctx: Ctx, user: AuthUser, only: string | null = null): AdminClass[] {
   return ctx.db
     .all(
-      `SELECT c.*, ${ITEMS} AS item_count, (SELECT ${grantColumn('g.user_id')} FROM grants g WHERE g.class_id = c.id) AS grants
+      `SELECT c.*, ${subclassList(WITH_COUNT)}, ${ITEMS} AS item_count, (SELECT ${grantColumn('g.user_id')} FROM grants g WHERE g.class_id = c.id) AS grants
        FROM classes c WHERE :only IS NULL OR c.id = :only ORDER BY c.area, c.position, c.id`,
       { ...viewer(user), only },
     )
     .map((row) => ({
       ...classJson(row),
+      subclasses: JSON.parse(row['subclasses']),
       default_grant: JSON.parse(row['default_grant']),
       item_count: row['item_count'],
       grants: readGrants(row['grants']).map(({ id, grant }) => ({ user_id: id, ...grant })),
@@ -109,7 +144,7 @@ function adminClasses(ctx: Ctx, user: AuthUser, only: string | null = null): Adm
 }
 
 function findClass(ctx: Ctx, classId: string): ClassJson | undefined {
-  const row = ctx.db.get('SELECT * FROM classes WHERE id = ?', classId);
+  const row = ctx.db.get(`SELECT c.*, ${subclassList()} FROM classes c WHERE c.id = ?`, classId);
   return row && classJson(row);
 }
 function requireClass(ctx: Ctx, req: Req): ClassJson {
@@ -157,6 +192,41 @@ function insertClass(ctx: Ctx, klass: NewClass): string {
   return classId;
 }
 
+/**
+ * Applica alle sottoclassi di una classe ciò che chi amministra ha deciso. I file di una tolta restano nella classe. Una che non si nomina, perché creata
+ * intanto da un'altra schermata, resta in fondo. Restituisce se è cambiato qualcosa.
+ */
+function divide(ctx: Ctx, origin: string, classId: string, wish: Division): boolean {
+  const { db } = ctx;
+  const before = db.all<{ id: string; name: string; name_key: string }>('SELECT id, name, name_key FROM subclasses WHERE class_id = ? ORDER BY position, id', classId);
+  const isNamed = (row: { id: string }): boolean => wish.items.some((item) => item.id === row.id);
+  if (wish.items.some((item) => item.id && !before.some((row) => row.id === item.id))) throw invalid({ subclasses: 'Una delle sottoclassi non esiste più.' });
+  const removed = before.filter((row) => !isNamed(row) && wish.removed?.includes(row.id));
+  const others = before.filter((row) => !isNamed(row) && !removed.includes(row));
+  // Una richiesta ripetuta trova già nate quelle che aveva creato: senza id e con lo stesso nome, sono loro.
+  const wanted = wish.items.map(({ id: known, name }) => ({ id: known ?? others.find((row) => row.name_key === nameKey(name))?.id ?? newId(), name }));
+  const after = [...wanted, ...others.filter((row) => !wanted.some((item) => item.id === row.id))];
+  if (new Set(after.map((item) => nameKey(item.name))).size < after.length) throw new ApiError('name_taken', 'Due sottoclassi hanno lo stesso nome.');
+  if (after.length === before.length && after.every((item, i) => item.id === before[i]!.id && item.name === before[i]!.name)) return false;
+
+  if (removed.length) {
+    const gone = jsonList(removed.map((row) => row.id));
+    const those = 'subclass_id IN (SELECT value FROM json_each(?))';
+    const files = db.all<{ id: string }>(`SELECT DISTINCT file_id AS id FROM file_subclasses WHERE ${those}`, gone).map((row) => row.id);
+    const folders = db.all<{ id: string; user_id: string }>(`SELECT DISTINCT d.id, d.user_id FROM folder_subclasses y JOIN folders d ON d.id = y.folder_id WHERE ${those}`, gone);
+    changeManyFiles(ctx, origin, files, () => db.run('DELETE FROM subclasses WHERE id IN (SELECT value FROM json_each(?))', gone));
+    for (const [userId, rows] of Map.groupBy(folders, (row) => row.user_id)) touchFolders(ctx, origin, userId, rows.map((row) => row.id));
+  }
+  // Due che si scambiano il nome non devono trovarselo occupato a metà strada.
+  db.run('UPDATE subclasses SET name_key = id WHERE class_id = ?', classId);
+  after.forEach(({ id: subclassId, name }, position) => db.run(
+    `INSERT INTO subclasses (id, class_id, name, name_key, position) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT (id) DO UPDATE SET name = excluded.name, name_key = excluded.name_key, position = excluded.position`,
+    subclassId, classId, name, nameKey(name), position,
+  ));
+  return true;
+}
+
 const COLLABORATE: Grant = { view: true, add: true, edit: 'own', delete: 'own' };
 const STARTERS: NewClass[] = [
   { area: 'files', name: 'Documenti', color: '#2E7DD1', icon: 'document' },
@@ -168,16 +238,22 @@ const STARTERS: NewClass[] = [
   { area: 'calendar', name: 'Privato', color: '#6B7785', icon: 'lock', scope: 'busy' },
   { area: 'calendar', name: 'Studio', color: '#0B6B74', icon: 'studio' },
   { area: 'calendar', name: 'Obiettivo', color: '#C99A06', icon: 'target' },
+  { area: 'expenses', name: 'Casa', color: '#E07A1F', icon: 'home' },
+  { area: 'expenses', name: 'Auto', color: '#2E7DD1', icon: 'car' },
+  { area: 'expenses', name: 'Lavoro', color: '#0B6B74', icon: 'work' },
 ];
 
-/** Le classi con cui comincia un server nuovo: chi viene invitato può subito caricare file e segnare i propri appuntamenti. */
+/**
+ * Le classi con cui comincia un server nuovo: chi viene invitato può subito caricare file e segnare i propri appuntamenti. Le spese no: chi le vede
+ * lo decide chi amministra, persona per persona.
+ */
 export function createStarterClasses(ctx: Ctx): void {
-  for (const klass of STARTERS) insertClass(ctx, { ...klass, default_grant: COLLABORATE });
+  for (const klass of STARTERS) insertClass(ctx, { ...klass, default_grant: klass.area === 'expenses' ? NO_GRANT : COLLABORATE });
 }
 
 // ---------------------------------------------------------------- Ambito ed eliminazione
 
-// Ciò che una classe contiene: di chi è, e se non ha altre classi. Compresi il cestino, gli eventi che si possono ancora ripristinare e i file che
+// Ciò che una classe contiene: di chi è, e se non ha altre classi. Compresi il cestino, gli eventi e le spese che si possono ancora ripristinare e i file che
 // stanno arrivando: chi li ha mandati ha scelto quella classe com'è adesso.
 const CONTENTS: Record<Area, string> = {
   files: `SELECT f.owner_id AS owner, NOT EXISTS (SELECT 1 FROM file_classes y WHERE y.file_id = x.file_id AND y.class_id <> :id) AS alone
@@ -185,11 +261,13 @@ const CONTENTS: Record<Area, string> = {
     UNION ALL SELECT user_id, json_array_length(class_ids) = 1 FROM uploads
       WHERE file_id IS NULL AND replace_file_id IS NULL AND EXISTS (SELECT 1 FROM json_each(class_ids) WHERE value = :id)`,
   calendar: 'SELECT owner_id AS owner, 1 AS alone FROM events WHERE class_id = :id',
+  expenses: 'SELECT owner_id AS owner, 1 AS alone FROM expenses WHERE class_id = :id',
 };
 
 /** `foreign`: gli elementi di altre persone. `stuck`: quelli che, senza la classe, resterebbero senza nessuna o non sarebbero più privati. */
 function contents(ctx: Ctx, klass: ClassJson, userId: string): { foreign: number; stuck: number } {
   if (klass.area === 'calendar') purgeDeletedEvents(ctx);
+  if (klass.area === 'expenses') purgeDeletedExpenses(ctx);
   return ctx.db.get<{ foreign: number; stuck: number }>(
     `SELECT coalesce(sum(owner <> :user), 0) AS "foreign", coalesce(sum(alone OR (:reserved AND owner <> :user)), 0) AS stuck FROM (${CONTENTS[klass.area]})`,
     { id: klass.id, user: userId, reserved: Number(klass.scope !== 'shared') },
@@ -205,6 +283,7 @@ const items = (n: number, one: string, many: string): string => (n === 1 ? one :
 function changeItems(ctx: Ctx, origin: string, klass: ClassJson, work: () => void): void {
   const list = (sql: string): string[] => ctx.db.all<{ id: string }>(sql, klass.id).map((row) => row.id);
   if (klass.area === 'calendar') return changeEvents(ctx, origin, list('SELECT id FROM events WHERE class_id = ?'), work);
+  if (klass.area === 'expenses') return changeExpenses(ctx, origin, list('SELECT id FROM expenses WHERE class_id = ?'), work);
   changeManyFiles(ctx, origin, list('SELECT file_id AS id FROM file_classes WHERE class_id = ?'), work);
 }
 
@@ -223,7 +302,7 @@ function removeClass(ctx: Ctx, req: Req, klass: ClassJson, target: ClassJson | n
   record(ctx, req.user.id, 'class.delete', { type: 'class', id: klass.id, name: klass.name }, target ? { reassigned_to: target.name } : {});
   changeItems(ctx, origin, klass, () => {
     if (klass.area === 'files') moveFiles(ctx, origin, klass, target);
-    else if (target) db.run('UPDATE events SET class_id = ? WHERE class_id = ?', target.id, klass.id);
+    else if (target) db.run(`UPDATE ${klass.area === 'calendar' ? 'events' : 'expenses'} SET class_id = ? WHERE class_id = ?`, target.id, klass.id);
     db.run('DELETE FROM classes WHERE id = ?', klass.id);
   });
   tell(ctx, origin, ['classes'], viewers);
@@ -282,6 +361,9 @@ function moveFolderDefaults(ctx: Ctx, origin: string, klass: ClassJson, heir: Cl
     touchFolders(ctx, origin, userId, folders);
   }
   db.run('DELETE FROM folder_classes WHERE class_id = ?', klass.id);
+  // Senza la classe, la sottoclasse che la cartella assegnava non deve tornare il giorno in cui la classe si rimette.
+  db.run(`DELETE FROM folder_subclasses AS y WHERE NOT EXISTS
+    (SELECT 1 FROM subclasses s JOIN folder_classes x ON x.class_id = s.class_id WHERE s.id = y.subclass_id AND x.folder_id = y.folder_id)`);
 }
 
 // ---------------------------------------------------------------- Rotte
@@ -290,15 +372,19 @@ export function register(router: Router, ctx: Ctx): void {
   const { db } = ctx;
   const answer = (req: Req, classId: string): AdminClass => adminClasses(ctx, req.user, classId)[0]!;
 
-  router.get('/admin/classes', 'admin', (req) => ({ items: adminClasses(ctx, req.user) }));
+  router.get('/admin/classes', 'admin', (req) => {
+    const { classes, expense_classes } = apart(adminClasses(ctx, req.user));
+    return { items: classes, expense_classes };
+  });
 
   router.post('/admin/classes', 'admin', async (req) => {
     const body = await req.body(NEW_CLASS);
-    checkArea(body.area, body.scope, body.name_template);
+    checkArea(body.area, body);
     const classId = asAdmin(ctx, req, () => {
       const made = insertClass(ctx, body);
+      if (body.subclasses) divide(ctx, req.session.id, made, body.subclasses);
       record(ctx, req.user.id, 'class.create', { type: 'class', id: made, name: body.name });
-      // Una classe nuova è vuota: nessun file e nessun evento cambia, solo l'elenco delle classi di chi la vede.
+      // Una classe nuova è vuota: non cambia nessun file, evento o spesa, solo l'elenco delle classi di chi la vede.
       tell(ctx, req.session.id, ['me', 'classes'], viewersOf(ctx, made));
       return made;
     });
@@ -323,7 +409,7 @@ export function register(router: Router, ctx: Ctx): void {
     const body = await req.body(CLASS_PATCH);
     const classId = asAdmin(ctx, req, () => {
       const was = requireClass(ctx, req);
-      checkArea(was.area, body.scope, body.name_template);
+      checkArea(was.area, body);
       const next = {
         name: body.name ?? was.name,
         color: body.color ?? was.color,
@@ -354,13 +440,14 @@ export function register(router: Router, ctx: Ctx): void {
       // Vale solo per chi arriverà: chi c'è già tiene i permessi che ha.
       const grant = body.default_grant && JSON.stringify(body.default_grant);
       const defaults = grant && db.run('UPDATE classes SET default_grant = :grant WHERE id = :id AND default_grant <> :grant', { grant, id: was.id });
-      if (!Object.keys(changed).length && !defaults) return was.id;
+      const divided = body.subclasses !== undefined && divide(ctx, req.session.id, was.id, body.subclasses);
+      if (!Object.keys(changed).length && !defaults && !divided) return was.id;
       if ('scope' in changed) changeItems(ctx, req.session.id, was, update);
       else update();
       // Chi copiava cose private in una cartella con questa classe le pubblicherebbe senza accorgersene.
       if (reserve(next.scope) < reserve(was.scope)) moveFolderDefaults(ctx, req.session.id, was, null);
-      record(ctx, req.user.id, 'class.update', { type: 'class', id: was.id, name: next.name }, { ...changed, ...(defaults ? { default_grant: body.default_grant } : {}) });
-      tell(ctx, req.session.id, ['classes'], Object.keys(changed).length ? viewersOf(ctx, was.id) : admins(ctx));
+      record(ctx, req.user.id, 'class.update', { type: 'class', id: was.id, name: next.name }, { ...changed, ...(defaults ? { default_grant: body.default_grant } : {}), ...(divided ? { subclasses: true } : {}) });
+      tell(ctx, req.session.id, ['classes'], divided || Object.keys(changed).length ? viewersOf(ctx, was.id) : admins(ctx));
       return was.id;
     });
     return answer(req, classId);

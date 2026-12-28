@@ -19,7 +19,7 @@ test('una cartella si crea, si legge, si rinomina e si sposta', async (t) => {
   const nass = await startNass(t, { now: () => clock });
   const bea = nass.user('bea');
   const home = await make(bea, ' Casa ');
-  assert.deepEqual(home, { id: home.id, parent_id: null, name: 'Casa', default_class_ids: [], file_count: 0, created_at: clock, updated_at: clock });
+  assert.deepEqual(home, { id: home.id, parent_id: null, name: 'Casa', default_class_ids: [], default_subclass_ids: [], file_count: 0, created_at: clock, updated_at: clock });
   const bills = await make(bea, 'Bollette', home.id);
   assert.deepEqual(await bea.ok(200, 'GET', `/folders/${bills.id}`), bills);
   clock += 1000;

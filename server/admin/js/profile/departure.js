@@ -26,7 +26,7 @@ export function departureOf(meId, users) {
 }
 
 /** Quante cose mie vedo solo io, e quante anche gli altri. `isPartial`: erano troppe per contarle tutte. @typedef {{ hidden: number, shared: number, isPartial?: boolean }} Tally */
-/** Ciò che si è riusciti a contare. Gli appuntamenti no: il server li dà solo un periodo alla volta. @typedef {{ files: Tally | null, playlists: Tally | null }} Count */
+/** Ciò che si è riusciti a contare. Gli appuntamenti e le spese no: il server li dà solo un periodo alla volta. @typedef {{ files: Tally | null, playlists: Tally | null }} Count */
 
 /** Duecento file alla volta: oltre, il numero preciso non aiuta a decidere e il server avrebbe da fare. */
 const PAGES = 50;
@@ -64,7 +64,7 @@ export function losses(count) {
   const playlists = count?.playlists?.hidden;
   return [
     `I tuoi file privati${!files || files.isPartial ? '' : files.hidden ? `: ${number(files.hidden)}` : ': ora non ne hai'}`,
-    'Gli appuntamenti privati e quelli che gli altri vedono come “Occupato”',
+    'Gli appuntamenti privati, quelli che gli altri vedono come “Occupato” e le spese private',
     playlists ? `Le tue cartelle e ${counted(playlists, 'playlist privata', 'playlist private')}` : 'Le tue cartelle e le playlist private',
   ];
 }
@@ -72,10 +72,10 @@ export function losses(count) {
 export function sharedNote(/** @type {Count | null} */ count) {
   if (!count) return 'Conto i tuoi file…';
   const { files, playlists } = count;
-  if (!files) return 'Sono i file, gli appuntamenti e le playlist che vedono anche altri.';
+  if (!files) return 'Sono i file, gli appuntamenti, le spese e le playlist che vedono anche altri.';
   const parts = [files.shared && `${files.isPartial ? 'più di ' : ''}${counted(files.shared, 'file', 'file')}`, playlists?.shared && counted(playlists.shared, 'playlist', 'playlist')].filter((part) => !!part);
-  if (!parts.length) return 'Ora non hai file condivisi: la scelta vale per gli appuntamenti che vedono anche altri.';
-  return `In questo momento: ${parts.join(' e ')}, oltre agli appuntamenti che vedono anche altri.`;
+  if (!parts.length) return 'Ora non hai file condivisi: la scelta vale per gli appuntamenti e le spese che vedono anche altri.';
+  return `In questo momento: ${parts.join(' e ')}, oltre agli appuntamenti e alle spese che vedono anche altri.`;
 }
 
 /**

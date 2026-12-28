@@ -63,7 +63,12 @@ case $name in
   apt-get)
     [ ! -e "$FAKE/apt-get-si-rompe" ] || exit 100
     [ "$1" != install ] || printf '%s\n' "${@:3}" >>"$FAKE/packages"
+    # Senza più nessuno che li voglia: quelli che erano già così, e quelli che install.sh ha appena lasciato andare.
+    [ "$*" != '--simulate autoremove' ] || cat "$FAKE/orfani" "$FAKE/automatici" 2>/dev/null | sed 's/.*/Remv & [1.0]/'
     ;;
+  apt-mark) printf '%s\n' "${@:2}" >"$FAKE/automatici" ;;
+  runuser) exec "${@:4}" ;;
+  dd) ;; # quello vero riempirebbe il disco di chi fa le prove
   apt-cache) case $2 in libheif-plugin-libde265 | f3) ;; *) exit 100 ;; esac ;;
   systemd-escape)
     for word in "$@"; do case $word in --suffix=*) suffix=.${word#*=} ;; /*) path=${word#/} ;; esac; done

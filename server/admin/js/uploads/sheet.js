@@ -1,11 +1,11 @@
 import { unique } from '../api.js';
-import { classNotes, isPrivate, usable } from '../archive.js';
+import { asked, classNotes, isPrivate, missingPart, titleOf, usable } from '../archive.js';
 import { popup, textButton } from '../controls.js';
-import { attempt, dialog, problemLine } from '../dialogs.js';
+import { ask, attempt, dialog, problemLine } from '../dialogs.js';
 import { h, throttle } from '../dom.js';
 import { bytes, counted, number } from '../format.js';
 import { cleanName, joinName, splitName } from '../names.js';
-import { classField, NEEDS_CLASS, proposal } from './class-field.js';
+import { addableIds, classField, given, NEEDS_CLASS } from './class-field.js';
 import { about, draftList } from './drafts.js';
 import { folderField } from './folder-field.js';
 import { choose, contentsOf, rootsOf, tryReading } from './incoming.js';
@@ -20,8 +20,6 @@ import { dateOf } from './send.js';
 /** @typedef {import('./incoming.js').Root} Root */
 /** `add` porta altri file nel foglio aperto; `count` dice quanti ne ha. @typedef {{ add: (roots: Root[]) => void, readonly count: number }} Sheet */
 
-/** Le ultime classi usate: solo gli id. */
-const LAST = 'ultime-classi';
 /** Di ciò che non si può prendere se ne nominano al massimo così tanti. */
 const NAMED = 6;
 
@@ -74,10 +72,7 @@ export function openSheet(context, { to, queue, onclose }) {
     isChosen = byPerson;
     draw();
   } });
-  const folder = folderField(context, { value: to.folderId, signal, onread: () => propose(), onpick: () => {
-    if (folder.folder?.default_class_ids.length) propose();
-    draw();
-  } });
+  const folder = folderField(context, { value: to.folderId, signal, onread: () => prepare(), onpick: () => prepare(true) });
   const more = textButton({ icon: 'plus', label: 'Aggiungi altri', class: 'quiet', 'aria-haspopup': 'menu', onclick: () => popup(more, [
     { label: 'File', icon: 'document', run: () => choose({}, add) }, { label: 'Una cartella intera', icon: 'files', run: () => choose({ folder: true }, add) },
   ], { label: 'Aggiungi altri' }) });
@@ -100,7 +95,8 @@ export function openSheet(context, { to, queue, onclose }) {
     const unread = drafts.filter(({ isRead }) => !isRead).length;
     if (unread) return [`Preparo ${number(drafts.length - unread + 1)} di ${number(drafts.length)}`];
     if (!drafts.length) return ['Scegli che cosa caricare.', () => first.focus()];
-    if (!classes.value.length) return [NEEDS_CLASS, () => classes.focus()];
+    const lack = classes.value.length ? missingPart(usable(context, 'files'), classes.value) : NEEDS_CLASS;
+    if (lack) return [lack, () => classes.focus()];
     const nameless = names.indexOf('');
     return nameless < 0 ? null : ['Dai un nome a ogni file.', () => list.focus(nameless)];
   }
@@ -157,12 +153,25 @@ export function openSheet(context, { to, queue, onclose }) {
 
   // ---------------------------------------------------------------- Che cosa succede
 
-  /** Le classi della schermata da cui si parte, quelle della cartella, le ultime usate. */
-  function propose() {
-    if (isChosen) return;
-    const last = /** @type {unknown} */ (context.prefs.get(LAST, []));
-    classes.value = proposal([to.classIds ?? [], folder.folder?.default_class_ids ?? [], Array.isArray(last) ? last : []], usable(context, 'files').map(({ id }) => id));
+  /** Finché non le sceglie una persona ci sono già soltanto le classi della pagina da cui si parte, o quelle assegnate alla cartella: se se ne sceglie un'altra, prima le sue. */
+  function prepare(isMoved = false) {
+    if (!isChosen) {
+      const lists = [to.classIds ?? [], [...(folder.folder?.default_class_ids ?? []), ...(folder.folder?.default_subclass_ids ?? [])]];
+      classes.value = given(isMoved ? lists.reverse() : lists, addableIds(context));
+    }
     draw();
+  }
+
+  /** Le classi c'erano già, e nessuno le ha toccate: prima di partire si chiede se sono giuste. */
+  function confirmed() {
+    const names = context.classes.filter(({ id }) => classes.value.includes(id)).map((klass) => titleOf(klass, classes.value));
+    const isOne = names.length === 1;
+    const own = folder.folder?.default_class_ids ?? [];
+    const owner = own.length && own.every((id) => classes.value.includes(id)) ? folder.folder?.name : '';
+    return ask({
+      title: isOne ? 'La classe è giusta?' : 'Le classi sono giuste?', confirm: 'Sì, carica', run: async () => {},
+      body: [...names.map((name) => h('p', {}, h('strong', {}, name))), owner && h('p', { class: 'hint' }, `${isOne ? 'È quella' : 'Sono quelle'} della cartella “${owner}”.`)],
+    });
   }
 
   function forget(/** @type {Draft[]} */ gone) {
@@ -206,6 +215,12 @@ export function openSheet(context, { to, queue, onclose }) {
     if (names.length !== drafts.length) return draw();
     const stop = obstacle();
     if (stop) return stop[1]?.();
+    if (!isChosen) {
+      if (!(await confirmed())) return;
+      // Chi ha detto di sì le ha scelte. Mentre rispondeva può essere cambiato qualcosa.
+      isChosen = true;
+      if (signal.aborted || obstacle()) return draw();
+    }
     const places = placesOf(drafts.map(({ path }) => path));
     step = 'Preparo le cartelle';
     body.inert = true;
@@ -219,8 +234,8 @@ export function openSheet(context, { to, queue, onclose }) {
       step = '';
       // Intanto il foglio può essere stato chiuso, o una classe può non essere più usabile: allora si torna a scegliere.
       if (!folderOf || obstacle()) return;
-      queue.add(drafts.map(({ file, path }, i) => ({ ref: unique(), file, name: names[i], classIds: classes.value, folderId: folderOf(path), replaces: null, id: null, isAsked: false })));
-      context.prefs.set(LAST, classes.value);
+      const { class_ids: classIds, subclass_ids: subclassIds } = asked(context.classes, classes.value);
+      queue.add(drafts.map(({ file, path }, i) => ({ ref: unique(), file, name: names[i], classIds, subclassIds, folderId: folderOf(path), replaces: null, id: null, isAsked: false })));
       // Da qui li ha la coda: qui non vanno più contati, né mandati un'altra volta.
       drafts = [];
       close();
@@ -242,7 +257,7 @@ export function openSheet(context, { to, queue, onclose }) {
   context.onrights(draw, signal);
   context.onspace(draw, signal);
   // Con una cartella bisogna prima sapere quali classi ha di suo.
-  if (!to.folderId) propose();
+  if (!to.folderId) prepare();
   // Quanto spazio resta lo si sa dall'ultima volta che è cambiato qualcosa: qui serve quello di adesso.
   if (context.me.quota_bytes !== null) void context.refresh();
   draw();

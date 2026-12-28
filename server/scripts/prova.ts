@@ -89,7 +89,7 @@ async function fill(): Promise<void> {
     area: 'files', name: 'Progetti', color: '#7A5AC9', icon: 'project', description: 'Disegni, preventivi e consegne', scope: 'shared',
     default_grant: { view: true, add: true, edit: 'own', delete: 'own' },
   });
-  const classes: { id: string; name: string; area: string }[] = (await anna.api('GET', '/admin/classes')).items;
+  const { items: classes, expense_classes: spending }: Record<'items' | 'expense_classes', { id: string; name: string; area: string }[]> = await anna.api('GET', '/admin/classes');
   const c = (name: string): string => classes.find((k) => k.name === name)!.id;
 
   const join = async (username: string, name: string, color: string): Promise<Person> => {
@@ -168,6 +168,30 @@ async function fill(): Promise<void> {
   await event(anna, 'Chiudere la contabilità', 'Obiettivo', { all_day: true, start_date: day(6), end_date: day(6), recurrence: { freq: 'monthly', interval: 1, weekdays: null, month_mode: 'day', until: null, count: null } });
   await event(marco, 'Pranzo con i fornitori', 'Studio', { start: at(2, 12), end: at(2, 14), location: 'Osteria del Ponte', guest_ids: [anna.id, luca.id] });
   await event(anna, 'Compleanno di Sofia', 'Studio', { all_day: true, start_date: day(9), end_date: day(9), recurrence: { freq: 'yearly', interval: 1, weekdays: null, month_mode: 'day', until: null, count: null } });
+
+  // Le spese: quelle di lavoro le vedono in tre, quelle di casa Anna e Sofia, l'auto è solo di Anna.
+  const s = (name: string): string => spending.find((k) => k.name === name)!.id;
+  const trust = (klass: string, people: Person[]): Promise<any> =>
+    anna.api('PUT', `/admin/classes/${s(klass)}/grants`, { grants: people.map(({ id }) => ({ user_id: id, view: true, add: true, edit: 'own', delete: 'own' })) });
+  await trust('Lavoro', [marco, sofia]);
+  await trust('Casa', [sofia]);
+  const spend = (who: Person, klass: string, title: string, amount: number, offset: number, more: Record<string, unknown> = {}): Promise<any> =>
+    who.api('POST', '/expenses', { title, class_id: s(klass), amount, currency: 'CHF', date: day(offset), people: [who.id], ...more });
+  const every = (unit: string, count = 1): object => ({ unit, every: count });
+  await spend(anna, 'Lavoro', 'Affitto dello studio', 190000, -400, { repeat: every('month'), reminder: 3, people: [anna.id, sofia.id] });
+  await spend(anna, 'Lavoro', 'Fibra e telefono', 6900, -380, { repeat: every('month'), people: [anna.id, marco.id, sofia.id] });
+  const drawing = await spend(sofia, 'Lavoro', 'Programma per il disegno', 5900, -300, { repeat: every('month'), notes: 'Disdetta entro il 15 del mese.' });
+  await sofia.api('PATCH', `/expenses/${drawing.id}`, { amount: 6250, amount_from: drawing.next_on });
+  await spend(anna, 'Auto', 'Assicurazione', 84000, -200, { repeat: every('year'), reminder: 14 });
+  await spend(anna, 'Casa', 'Musica in streaming', 1395, -250, { repeat: every('month'), people: [anna.id, sofia.id] });
+  await spend(anna, 'Casa', 'Palestra', 7900, -330, { repeat: every('month'), ends_on: day(-60) });
+  for (const [i, amount] of [11290, 9645, 13820, 10475, 12160, 8830, 14215].entries()) await spend(i % 2 ? sofia : anna, 'Casa', 'Spesa della settimana', amount, -3 - i * 11, { people: [anna.id, sofia.id] });
+  await spend(anna, 'Auto', 'Benzina', 7840, -5);
+  await spend(anna, 'Auto', 'Gomme invernali', 56000, -47);
+  await spend(marco, 'Lavoro', 'Pranzo con i fornitori', 14260, -2, { people: [anna.id, marco.id, luca.id] });
+  await spend(marco, 'Lavoro', 'Viti e colla', 8655, -16);
+  await spend(sofia, 'Lavoro', 'Treno per Milano', 5400, -9, { currency: 'EUR' });
+  await spend(anna, 'Lavoro', 'Fiera del legno, ingresso', 12000, 5, { people: [anna.id, sofia.id], reminder: 1 });
 }
 
 /** I dati di prova, in un server appena nato. */

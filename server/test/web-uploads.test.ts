@@ -54,16 +54,16 @@ test('un\'immagine senza nome prende la data e l\'ora, e il tipo dice quale icon
     ['image', 'image', 'video', 'audio', 'document', 'document', 'archive', 'other', 'other']);
 });
 
-test('le classi proposte: tutta la lista, o niente', async (t) => {
+test('le classi già messe: tutta la lista, o niente; e se se ne può usare una sola non si propone', async (t) => {
   await inside(t);
-  const { proposal } = await load('uploads/class-field');
-  assert.deepEqual(proposal([['a'], ['b']], ['a', 'b']), ['a']);
+  const { given } = await load('uploads/class-field');
+  assert.deepEqual(given([['a'], ['b']], ['a', 'b']), ['a']);
   // Senza la personale, l'altra da sola farebbe vedere il file a tutti.
-  assert.deepEqual(proposal([['personale', 'a']], ['a', 'b']), []);
-  assert.deepEqual(proposal([[], ['via', 'a'], ['b', 'a']], ['a', 'b']), ['b', 'a']);
-  assert.deepEqual(proposal([[], []], ['a']), ['a']);
-  assert.deepEqual(proposal([['via']], ['a']), ['a']);
-  assert.deepEqual(proposal([], []), []);
+  assert.deepEqual(given([['personale', 'a']], ['a', 'b']), []);
+  assert.deepEqual(given([[], ['via', 'a'], ['b', 'a']], ['a', 'b']), ['b', 'a']);
+  assert.deepEqual(given([[], []], ['a']), []);
+  assert.deepEqual(given([['via']], ['a']), []);
+  assert.deepEqual(given([], []), []);
 });
 
 test('i pezzi si adattano alla rete', async (t) => {

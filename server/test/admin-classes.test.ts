@@ -78,7 +78,7 @@ test('classe nuova: valori predefiniti, permesso iniziale a chi c\'è già, avvi
   const { id, ...plain } = await ada.ok(201, 'POST', '/admin/classes', { area: 'files', name: '  Contratti\t ', color: '#5b5bd6', icon: 'contract' });
   assert.deepEqual(plain, {
     area: 'files', name: 'Contratti', color: '#5B5BD6', icon: 'contract', description: '', scope: 'shared', position: 0, name_template: null,
-    default_grant: NOTHING, item_count: 0, grants: [],
+    subclasses: [], default_grant: NOTHING, item_count: 0, grants: [],
   });
   assert.deepEqual(await heard(nass, listeners), { ada: ['classes', 'me'], bea: [] }, 'chi non la vede non sa che esiste');
 

@@ -6,7 +6,7 @@ import { startNass, type Client, type Nass } from './help.ts';
 import { noise, onDisk, stored } from './upload-help.ts';
 import { check, control, dialog, fill, key, page, pause, press, read, set, until, type Element } from './web-dom.ts';
 import { byId, expected, go, network, openWeb, shows, text, toast, writes } from './web-real.ts';
-import { carrying, choose, fileOf, folderOf, hurry, LATE, openDesk, settled, unreadable, windowed, type Desk } from './web-uploads-desk.ts';
+import { carrying, choose, fileOf, folderOf, hurry, LATE, openDesk, sendGiven, settled, unreadable, windowed, type Desk } from './web-uploads-desk.ts';
 
 // Caricare dal computer come lo fa una persona: il foglio «Carica», la capsula e il riquadro, «Carica una nuova versione». Il server è vero.
 
@@ -94,8 +94,8 @@ test('si scelgono i file, si dà una classe, e arrivano dove si è detto', async
   assert.deepEqual((await list(marco)).map((file) => [file.name, file.class_ids, file.folder_id, file.modified_at]), [['Bolletta luce.pdf', [home, work], folderId, LATE], ['foto.png', [home, work], folderId, LATE]]);
   await shows('2 file caricati');
   check();
-  // La volta dopo si propongono le ultime usate.
-  assert.deepEqual(chosen(await sheetWith(desk, {}, fileOf('altro.txt'))), ['Lavoro', 'Casa']);
+  // Neanche la volta dopo si propone qualcosa.
+  assert.deepEqual(chosen(await sheetWith(desk, {}, fileOf('altro.txt'))), []);
   press('Annulla');
   await settled();
   assert.equal(desk.uploads.active(), 0);
@@ -208,7 +208,7 @@ test('il nome previsto dal modello è quello che dà il server, anche per un fil
       const sheet = await sheetWith(desk, { classIds: [id] }, fileOf(name));
       // Se non c'è scritto altro, il nome è quello che si legge nel campo.
       const said = /Verrà salvato come “(.+)”/.exec(read(rows(sheet)[0]!))?.[1] ?? rows(sheet)[0]!.querySelector('input')!.value + (/\.\w+$/.exec(name)?.[0] ?? '');
-      press('Carica 1 file', sheet);
+      await sendGiven('Carica 1 file', sheet);
       await settled();
       await until('arrivato', () => desk.uploads.active() === 0);
       const file = nass.ctx.db.get<{ name: string }>('SELECT name FROM files ORDER BY created_at DESC, id DESC LIMIT 1')!;
@@ -233,7 +233,7 @@ test('i nomi: l\'estensione non si perde e non raddoppia, i doppi si distinguono
   press('Carica 4 file', sheet);
   assert.equal(document.activeElement, field(3));
   press('Togli d.txt', sheet);
-  press('Carica 3 file', sheet);
+  await sendGiven('Carica 3 file', sheet);
   await arrived(nass, 3);
   assert.deepEqual(await named(marco), ['b.pdf', 'bilancio-2026.PDF', 'c.txt']);
 });
@@ -245,7 +245,7 @@ test('un nome fatto per ingannare si legge com\'è, dopo la pulizia', async (t) 
   const sheet = await sheetWith(desk, { classIds: [work] }, fileOf(`${evil}.txt`), fileOf('fattura\u202efdp.exe'));
   assert.equal(sheet.all('img').length, 0);
   assert.deepEqual(sheet.all('input[type=text]').map(({ value }) => value), [evil, 'fatturafdp']);
-  press('Carica 2 file', sheet);
+  await sendGiven('Carica 2 file', sheet);
   await arrived(nass, 2);
   await shows('2 file caricati');
   byId('caricamenti-apri').click();
@@ -267,7 +267,7 @@ test('una cartella: si rifà uguale nell\'archivio, e la volta dopo si riusa', a
     press('Nascondi', sheet);
     assert.ok(!read(sheet).includes('Non aggiunti'));
     writes();
-    press('Carica 4 file', sheet);
+    await sendGiven('Carica 4 file', sheet);
     await arrived(nass, count);
     return writes().filter(({ path }) => path === '/folders').map(({ body }) => body.name);
   };
@@ -290,7 +290,7 @@ test('se le cartelle non si riescono a creare si legge perché, e riprovando non
   network.intercept = (method, path, { body }) => {
     if (method === 'POST' && path === '/folders' && String(body).includes('"B"')) throw new TypeError('rete');
   };
-  press('Carica 1 file', sheet);
+  await sendGiven('Carica 1 file', sheet);
   await until('il motivo', () => read(sheet).includes('Il server non risponde.'));
   assert.deepEqual([desk.uploads.active(), isOff(sheet)], [1, false]);
   network.intercept = null;
@@ -312,7 +312,7 @@ test('tanti file: se ne vedono quattro, poi tutti; nel riquadro cento per volta'
   press('Togli 299.txt', sheet);
   assert.equal(document.activeElement.getAttribute('aria-label'), 'Togli 298.txt', 'chi toglie l\'ultimo passa a quello prima');
   const release = holding();
-  press('Carica 299 file', sheet);
+  await sendGiven('Carica 299 file', sheet);
   await settled();
   await shows('Carico 299 file');
   byId('caricamenti-apri').click();
@@ -333,13 +333,13 @@ test('lo spazio che non basta si dice prima, ma non impedisce di provare', async
   assert.equal(isOff(sheet), false);
   press('Togli medio.bin', sheet);
   assert.ok(!read(sheet).includes('abbastanza spazio'));
-  press('Carica 1 file', sheet);
+  await sendGiven('Carica 1 file', sheet);
   await arrived(nass, 1);
   // Quanto ne resta lo si chiede ogni volta che si apre il foglio.
   const again = await sheetWith(desk, { classIds: [work] }, fileOf('medio.bin', noise(2000)));
   await until('lo spazio di adesso', () => read(again).includes('ti restano 1 kB e ne servono 2 kB.'));
   expected.add('POST /uploads 413');
-  press('Carica 1 file', again);
+  await sendGiven('Carica 1 file', again);
   await shows('Un file non caricato');
 });
 
@@ -440,7 +440,7 @@ test('mentre si carica: la capsula, il riquadro, la pausa di uno e di tutti, la 
   const desk = await openDesk(t, nass, marco);
   const release = holding(MB);
   assert.equal(desk.place.hidden, true);
-  press('Carica 4 file', await sheetWith(desk, { classIds: [work] }, fileOf('film.bin', noise(4 * MB)), fileOf('disco.bin', noise(4 * MB)), fileOf('a.txt'), fileOf('b.txt')));
+  await sendGiven('Carica 4 file', await sheetWith(desk, { classIds: [work] }, fileOf('film.bin', noise(4 * MB)), fileOf('disco.bin', noise(4 * MB)), fileOf('a.txt'), fileOf('b.txt')));
   await settled();
   const capsule = byId('caricamenti-apri');
   await until('metà strada', () => read(capsule).includes('25%') || read(capsule).includes('24%'));
@@ -492,7 +492,7 @@ test('ciò che è arrivato resta in vista un poco, poi la capsula se ne va', asy
   const { nass, marco, work } = await studio(t);
   const desk = await openDesk(t, nass, marco);
   const waits = hurry(t, 20);
-  press('Carica 1 file', await sheetWith(desk, { classIds: [work] }, fileOf('a.txt')));
+  await sendGiven('Carica 1 file', await sheetWith(desk, { classIds: [work] }, fileOf('a.txt')));
   await until('caricato', () => read(desk.place).includes('Caricato'));
   byId('caricamenti-apri').click();
   await until('tutto caricato', () => read(desk.place).includes('Tutto caricato'));
@@ -508,7 +508,7 @@ test('non riusciti: il perché accanto a ognuno, si riprova tutti insieme, si da
   const desk = await openDesk(t, nass, marco);
   nass.ctx.db.run('UPDATE users SET quota_bytes = 100 WHERE id = ?', marco.id);
   expected.add('POST /uploads 413');
-  press('Carica 2 file', await sheetWith(desk, { classIds: [work] }, fileOf('a.bin', noise(500)), fileOf('b.bin', noise(500))));
+  await sendGiven('Carica 2 file', await sheetWith(desk, { classIds: [work] }, fileOf('a.bin', noise(500)), fileOf('b.bin', noise(500))));
   await shows('2 file non caricati');
   byId('caricamenti-apri').click();
   const card = byId('caricamenti');
@@ -545,7 +545,7 @@ test('si rinuncia a tutto con una domanda sola, e il riquadro se ne va', async (
   const { nass, marco, work } = await studio(t);
   const desk = await openDesk(t, nass, marco);
   const release = holding();
-  press('Carica 3 file', await sheetWith(desk, { classIds: [work] }, ...['a', 'b', 'c'].map((name) => fileOf(`${name}.bin`, noise(MB)))));
+  await sendGiven('Carica 3 file', await sheetWith(desk, { classIds: [work] }, ...['a', 'b', 'c'].map((name) => fileOf(`${name}.bin`, noise(MB)))));
   await settled();
   await until('partiti', () => nass.ctx.db.get('SELECT count(*) AS n FROM uploads')!['n'] === 2);
   byId('caricamenti-apri').click();
@@ -567,7 +567,7 @@ test('il server non risponde: la capsula lo dice, e appena torna si riprende da 
   network.intercept = (_, path) => {
     if (isDown && path.startsWith('/uploads')) throw new TypeError('rete');
   };
-  press('Carica 1 file', await sheetWith(desk, { classIds: [work] }, fileOf('a.txt')));
+  await sendGiven('Carica 1 file', await sheetWith(desk, { classIds: [work] }, fileOf('a.txt')));
   await shows('In attesa del server, 1 file');
   byId('caricamenti-apri').click();
   assert.ok(read(desk.place).includes('In attesa del server: riprendono da soli'));
@@ -582,7 +582,7 @@ test('chi esce non lascia nulla a metà sul server, e non aspetta un server che 
   await t.test('risponde', async (t) => {
     const desk = await openDesk(t, nass, marco);
     const release = holding(MB);
-    press('Carica 2 file', await sheetWith(desk, { classIds: [work] }, fileOf('a.bin', noise(2 * MB)), fileOf('b.txt')));
+    await sendGiven('Carica 2 file', await sheetWith(desk, { classIds: [work] }, fileOf('a.bin', noise(2 * MB)), fileOf('b.txt')));
     await until('uno è a metà', () => desk.uploads.active() === 1 && onDisk(nass).parts.length === 1);
     await desk.uploads.stop();
     assert.deepEqual([desk.uploads.active(), onDisk(nass).parts], [0, []]);
@@ -591,7 +591,7 @@ test('chi esce non lascia nulla a metà sul server, e non aspetta un server che 
   await t.test('non risponde', async (t) => {
     const desk = await openDesk(t, nass, marco);
     const release = holding(MB);
-    press('Carica 1 file', await sheetWith(desk, { classIds: [work] }, fileOf('a.bin', noise(2 * MB))));
+    await sendGiven('Carica 1 file', await sheetWith(desk, { classIds: [work] }, fileOf('a.bin', noise(2 * MB))));
     await until('a metà', () => onDisk(nass).parts.length === 1);
     network.intercept = (method) => (method === 'DELETE' ? new Promise(() => {}) : undefined);
     const waits = hurry(t);

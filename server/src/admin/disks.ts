@@ -1,3 +1,4 @@
+import { checkSubclasses } from '../access/grants.ts';
 import { confirm, wrongPassword } from '../auth/confirm.ts';
 import { fromWall, zoneOf } from '../calendar/tz.ts';
 import type { Ctx } from '../core/context.ts';
@@ -26,7 +27,7 @@ const asWritten: Check<string> = (value) => {
   return value as string;
 };
 const PATH = list(asWritten, { max: 64, unique: false });
-const IMPORT = object({ part: str({ min: 1, max: 200 }), path: PATH, names: nullable(list(asWritten, { min: 1, max: 10_000 })), class_ids: list(id, { max: 100 }) });
+const IMPORT = object({ part: str({ min: 1, max: 200 }), path: PATH, names: nullable(list(asWritten, { min: 1, max: 10_000 })), class_ids: list(id, { max: 100 }), subclass_ids: optional(list(id, { max: 100 })) });
 
 const refused = (reason: Reason): ApiError => new ApiError('disk_refused', 'Con i dischi così come sono adesso non si può fare.', { ...reason });
 /** Si stanno copiando in Mind dei file da un disco. */
@@ -160,7 +161,7 @@ export function register(router: Router, ctx: Ctx): void {
   });
 
   router.post('/admin/disks/import', 'admin', async (req) => {
-    const { part: partId, path, names, class_ids } = await req.body(IMPORT);
+    const { part: partId, path, names, class_ids, subclass_ids } = await req.body(IMPORT);
     if (imports.isBusy()) throw refused(IMPORTING);
     const { disk, job } = await find(({ parts }) => parts.some((part) => part.id === partId));
     if (isActive(job) && changesDisk(job)) throw refused({ code: 'busy', by: 'job' });
@@ -170,9 +171,12 @@ export function register(router: Router, ctx: Ctx): void {
     }
     // Se la cartella non si apre si dice subito, a chi ha premuto.
     await ask('folder', { part: partId, path });
-    asAdmin(ctx, req, () => checkClasses(ctx, req.user, class_ids));
+    asAdmin(ctx, req, () => {
+      checkClasses(ctx, req.user, class_ids);
+      if (subclass_ids) checkSubclasses(ctx.db, req.user, class_ids, subclass_ids, class_ids);
+    });
     const part = disk.parts.find((part) => part.id === partId)!;
-    if (!imports.start({ user: req.user, tz: zoneOf(req), disk, part, path, names, class_ids })) throw refused(IMPORTING);
+    if (!imports.start({ user: req.user, tz: zoneOf(req), disk, part, path, names, class_ids, subclass_ids: subclass_ids ?? [] })) throw refused(IMPORTING);
     return done(req, null);
   });
 

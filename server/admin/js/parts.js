@@ -40,17 +40,17 @@ import { initials } from './people.js';
  *   features: { thumbnails: boolean, media: boolean, transcode: boolean } }} Server */
 /** Una classe com'è per chi guarda: `grant` sono i suoi permessi. */
 /** @typedef {{ id: string, area: import('./grants.js').Area, name: string, color: string, icon: string, description: string, scope: import('./grants.js').Scope, position: number,
- *   name_template: string | null, grant: import('./grants.js').Grant }} Class */
+ *   name_template: string | null, subclasses: { id: string, name: string }[], grant: import('./grants.js').Grant }} Class */
 /**
  * Vale finché dura la sessione.
- * - `users`: tutte le persone, anche disattivate; `classes`: quelle che chi guarda può vedere, nell'ordine scelto
+ * - `users`: tutte le persone, anche disattivate; `classes`: quelle dei file e del calendario che chi guarda può vedere, nell'ordine scelto; `expenseClasses`: quelle delle spese
  * - `invites`: si possono mostrare solo appena creati, perché il server ne conserva l'impronta
  * - `refresh`: rilegge persone, classi e permessi; succede da solo quando cambiano
  * - `mark`: il numero accanto a una voce del menu
  * - `onspace`: `me.used_bytes` è cambiato; `onrights` allora non chiama nessuno
  * - `signOut`: chiede, se c'è qualcosa da perdere, ed esce; `leave`: sul server la sessione non c'è più, si torna all'accesso con questo messaggio
  * @typedef {{
- *   me: User & { session_id: string, can: import('./people.js').Can, quota_bytes: number | null, used_bytes: number }, server: Server, users: User[], classes: Class[],
+ *   me: User & { session_id: string, can: import('./people.js').Can, quota_bytes: number | null, used_bytes: number }, server: Server, users: User[], classes: Class[], expenseClasses: Class[],
  *   invites: Map<string, import('./people.js').Invite>, refresh: () => Promise<void>, onrights: (work: () => void, signal: AbortSignal) => void, onspace: (work: () => void, signal: AbortSignal) => void,
  *   live: import('./live.js').Live, signal: AbortSignal, prefs: import('./keep.js').Preferences, mark: (section: string, count: number) => void,
  *   uploads: import('./uploads.js').Uploads, player: import('./player.js').Player, signOut: () => Promise<void>, leave: (message: string) => void,
@@ -94,7 +94,7 @@ export const failure = (/** @type {unknown} */ error, /** @type {() => void} */ 
 /** Tutto ciò che serve per decidere chi può fare che cosa: prima le persone attive, in ordine alfabetico; le classi nell'ordine scelto. */
 export async function readRights(/** @type {AbortSignal} */ signal) {
   const [users, classes] = await Promise.all([api.get('/admin/users', signal), api.get('/admin/classes', signal)]);
-  return { users: /** @type {AdminUser[]} */ (users.items).sort(byName), classes: /** @type {AdminClass[]} */ (classes.items) };
+  return { users: /** @type {AdminUser[]} */ (users.items).sort(byName), classes: /** @type {AdminClass[]} */ ([...classes.items, ...(classes.expense_classes ?? [])]) };
 }
 export const byName = (/** @type {User} */ a, /** @type {User} */ b) => Number(b.active) - Number(a.active) || compare(a.display_name, b.display_name);
 

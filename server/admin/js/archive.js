@@ -11,7 +11,7 @@ import { api } from './api.js';
 /** @typedef {'image' | 'video' | 'audio' | 'document' | 'archive' | 'other'} Kind */
 /**
  * @typedef {{
- *   id: string, name: string, ext: string, mime: string, kind: Kind, size: number, sha256: string, rev: number, class_ids: string[], owner_id: string,
+ *   id: string, name: string, ext: string, mime: string, kind: Kind, size: number, sha256: string, rev: number, class_ids: string[], subclass_ids: string[], owner_id: string,
  *   placed: boolean, folder_id: string | null, created_at: number, modified_at: number, updated_at: number, trashed_at: number | null, trashed_by: string | null,
  *   media: Media | null, has_thumbnail: boolean, can: { edit: boolean, delete: boolean }, placements?: { user_id: string, path: string }[],
  * }} Item Un file. Si chiama così per non confonderlo con il `File` del browser, che è quello del computer
@@ -26,6 +26,29 @@ export const KINDS = {
 
 /** Le classi di un'area in cui chi guarda può aggiungere qualcosa. */
 export const usable = (/** @type {import('./parts.js').Context} */ { classes }, /** @type {import('./grants.js').Area} */ area) => classes.filter((klass) => klass.area === area && klass.grant.add);
+
+/**
+ * Chi sceglie tiene un elenco solo: le classi, con la principale in testa, e dopo le loro sottoclassi. Al server si mandano separate.
+ * @typedef {{ id: string, name: string, subclasses?: { id: string, name: string }[] }} Divided
+ */
+const partsOf = (/** @type {Divided} */ { subclasses = [] }) => subclasses;
+/** Tutto ciò che si può scegliere: le classi e le loro sottoclassi. */
+export const idsOf = (/** @type {Divided[]} */ classes) => classes.flatMap((klass) => [klass.id, ...partsOf(klass).map(({ id }) => id)]);
+export function asked(/** @type {Divided[]} */ classes, /** @type {string[]} */ ids) {
+  const parts = new Set(classes.flatMap(partsOf).map(({ id }) => id));
+  return { class_ids: ids.filter((id) => !parts.has(id)), subclass_ids: ids.filter((id) => parts.has(id)) };
+}
+/** La prima classe scelta che è divisa, e di cui manca ancora la sottoclasse. */
+export const undivided = (/** @type {Divided[]} */ classes, /** @type {string[]} */ ids) =>
+  classes.find((klass) => ids.includes(klass.id) && partsOf(klass).length && !partsOf(klass).some(({ id }) => ids.includes(id)));
+export function missingPart(/** @type {Divided[]} */ classes, /** @type {string[]} */ ids) {
+  const klass = undivided(classes, ids);
+  return klass ? `Scegli una sottoclasse di “${klass.name}”.` : '';
+}
+/** "Fornitori, Utenze": quelle, tra le sue, che un file ha. */
+export const partNames = (/** @type {Divided} */ klass, /** @type {string[]} */ ids = []) => partsOf(klass).filter(({ id }) => ids.includes(id)).map(({ name }) => name).join(', ');
+/** "Fatture › Fornitori"; senza sottoclassi, il nome e basta. */
+export const titleOf = (/** @type {Divided} */ klass, /** @type {string[]} */ ids = []) => [klass.name, partNames(klass, ids)].filter(Boolean).join(' › ');
 
 /** Privato: lo vedono solo chi lo ha messo e chi amministra. Basta una classe personale, qualunque siano le altre. */
 export const isPrivate = (/** @type {import('./parts.js').Class[]} */ classes, /** @type {string[]} */ ids) => !ids.length || ids.some((id) => classes.find((klass) => klass.id === id)?.scope === 'personal');

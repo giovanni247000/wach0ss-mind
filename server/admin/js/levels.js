@@ -104,11 +104,12 @@ export function levelMenu({ id, who, klass, grant, compact = false, onpick }) {
 function customize(/** @type {string} */ title, /** @type {Klass} */ { area, scope }, /** @type {Grant} */ grant) {
   // Chi personalizza un "nessun accesso" vuole dare qualcosa.
   const draft = grant.view ? { ...effective(grant, scope) } : { ...LEVELS[1].grant };
-  const things = area === 'files' ? 'i file' : 'gli appuntamenti';
+  const things = { files: 'i file', calendar: 'gli appuntamenti', expenses: 'le spese' }[area];
+  const [own, all] = area === 'expenses' ? ['Soltanto le proprie', 'Quelle di tutti'] : ['Soltanto i propri', 'Quelli di tutti'];
   const sentence = h('p', { class: 'lead', 'aria-live': 'polite' });
   const reach = (/** @type {'edit' | 'delete'} */ key, /** @type {string} */ legend) => choice({
     name: `p-${key}`, legend, value: draft[key],
-    options: [{ value: 'none', label: 'Niente' }, { value: 'own', label: 'Soltanto i propri' }, ...(scope === 'shared' ? [{ value: 'all', label: 'Quelli di tutti' }] : [])],
+    options: [{ value: 'none', label: 'Niente' }, { value: 'own', label: own }, ...(scope === 'shared' ? [{ value: 'all', label: all }] : [])],
     onpick: (value) => update({ [key]: value }),
   });
   const rest = h('fieldset', { class: 'group' }, toggle({ name: 'p-add', label: 'Aggiunge', value: draft.add, onpick: (add) => update({ add }) }).element, reach('edit', 'Modifica').element, reach('delete', 'Elimina').element);

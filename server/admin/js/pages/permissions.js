@@ -25,7 +25,7 @@ export function permissions(/** @type {import('../parts.js').Page} */ page) {
     topics: ['users', 'classes'], rows: 8, read: readRights,
     draw: ({ users, classes }) => {
       people = users;
-      const columns = ['files', 'calendar'].flatMap((area) => classes.filter((klass) => klass.area === area));
+      const columns = ['files', 'calendar', 'expenses'].flatMap((area) => classes.filter((klass) => klass.area === area));
       // Non è più una modifica se la persona o la classe non c'è più, o se qualcun altro ha già scelto lo stesso.
       edits.prune(({ userId, classId, grant }) => {
         const user = users.find((u) => u.id === userId);
@@ -120,7 +120,7 @@ function matrix(users, columns, edits, place, onchange) {
     return h('tr', { class: user.active ? '' : 'off' }, h('th', { scope: 'row' }, head), mine.map((cell) => h('td', { style: { '--c': cell.klass.color } }, cell.menu.element)));
   });
 
-  const areas = /** @type {[string, string][]} */ ([['files', 'File'], ['calendar', 'Calendario']]).map(([area, title]) => ({ title, span: columns.filter((klass) => klass.area === area).length })).filter(({ span }) => span);
+  const areas = /** @type {[string, string][]} */ ([['files', 'File'], ['calendar', 'Calendario'], ['expenses', 'Spese']]).map(([area, title]) => ({ title, span: columns.filter((klass) => klass.area === area).length })).filter(({ span }) => span);
   const table = h('table', { class: 'matrix', role: 'grid', 'aria-label': 'Permessi di ogni persona in ogni classe' },
     h('thead', {},
       h('tr', { class: 'areas' }, h('td'), areas.map(({ title, span }) => h('th', { colspan: span, scope: 'colgroup' }, h('span', {}, title)))),

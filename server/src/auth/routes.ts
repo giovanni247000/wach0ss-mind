@@ -68,7 +68,7 @@ function bootstrap(ctx: Ctx, { user, session }: Req) {
     },
     me: { ...profile, can: { music: can_music, shared_playlists: can_shared_playlists }, quota_bytes, used_bytes: usedBytes(ctx, user.id), session_id: session.id },
     users: alphabetical(ctx.db.all('SELECT * FROM users').map(userJson), (person) => person.display_name),
-    classes: knownClasses(ctx, user),
+    ...knownClasses(ctx, user),
   };
 }
 
@@ -102,7 +102,7 @@ function heirOf(ctx: Ctx, req: Req, leaving: Role, others: Other[], chosen: stri
   if (!heir) throw invalid({ new_admin_id: 'Scegli una persona attiva che abbia già una password.' });
   ctx.db.run("UPDATE users SET role = 'admin', updated_at = ? WHERE id = ?", ctx.now(), heir.id);
   record(ctx, req.user.id, 'user.update', { type: 'user', id: heir.id, name: heir.display_name }, { role: 'admin' });
-  resetSync(ctx, req.session.id, [heir.id], ['me', ...LIBRARY, 'calendar']);
+  resetSync(ctx, req.session.id, [heir.id], ['me', ...LIBRARY, 'calendar', 'expenses']);
   return heir.id;
 }
 

@@ -1,4 +1,5 @@
 import { rm, writeFile } from 'node:fs/promises';
+import { checkSubclasses } from '../access/grants.ts';
 import { signedIn } from '../admin/users.ts';
 import { zoneOf } from '../calendar/tz.ts';
 import type { Ctx } from '../core/context.ts';
@@ -9,7 +10,7 @@ import { created, drain, type AuthUser, type Req, type Router } from '../core/ro
 import { id, instant, int, list, nullable, object, optional, str, type Check } from '../core/validate.ts';
 import { cleanMime, typeOf } from '../media/kinds.ts';
 import { cancel, CANCELLED, checkQuota, checkRights, PATIENCE, register as registerArrival, UNPLACED, type Sender, type Upload } from './arrivals.ts';
-import { defaultClasses, requireFolder } from './folders.ts';
+import { defaultClasses, defaultSubclasses, requireFolder } from './folders.ts';
 import { readFile, type FileJson } from './model.ts';
 import { exclusive, finalHash, forgetProgress, idle, isActive, receive, storeBytes, TIMES } from './receive.ts';
 import { removeContents } from './trash.ts';
@@ -34,6 +35,8 @@ const NEW = object({
   mime: maybe((value) => cleanMime(str({ max: Infinity })(value))),
   modified_at: maybe(instant),
   class_ids: maybe(list(id, { max: 100 })),
+  // Le app fino alla 1.1 non le conoscono e non le mandano: a loro non si possono chiedere.
+  subclass_ids: maybe(list(id, { max: 100 })),
   folder_id: maybe((value) => (value === UNPLACED ? UNPLACED : id(value))),
   sha256: maybe((value) => str({ pattern: /^[0-9a-f]{64}$/i, message: 'Serve uno SHA-256: 64 cifre esadecimali.' })(value).toLowerCase()),
   replace_file_id: maybe(id),
@@ -54,24 +57,27 @@ const contentOf = (wish: Wish): Pick<Upload, 'size' | 'modified_at' | 'sha256' |
 
 const isSame = (upload: Upload, wish: Wish): boolean => Object.entries(contentOf(wish)).every(([key, value]) => upload[key as keyof Upload] === value);
 
-/** Nome, classi e cartella: vale ciò che ha detto la prima richiesta. Una nuova versione tiene quelli del file che sostituisce. */
-function destinationOf(ctx: Ctx, user: AuthUser, wish: Wish): Pick<Upload, 'name' | 'mime' | 'class_ids' | 'folder_id'> {
+/** Nome, classi, sottoclassi e cartella: vale ciò che ha detto la prima richiesta. Una nuova versione tiene quelli del file che sostituisce. */
+function destinationOf(ctx: Ctx, user: AuthUser, wish: Wish): Pick<Upload, 'name' | 'mime' | 'class_ids' | 'subclass_ids' | 'folder_id'> {
   const mime = wish.mime ?? null;
-  if (wish.replace_file_id) return { name: '', mime, class_ids: '[]', folder_id: null };
+  if (wish.replace_file_id) return { name: '', mime, class_ids: '[]', subclass_ids: '[]', folder_id: null };
   const folder = wish.folder_id ?? null;
   const own = folder !== null && folder !== UNPLACED;
   if (own) requireFolder(ctx, user, folder);
   const classIds = wish.class_ids?.length ? wish.class_ids : own ? defaultClasses(ctx, user, folder) : [];
-  return { name: cleanName(wish.name!), mime, class_ids: JSON.stringify(classIds), folder_id: folder };
+  const chosen = wish.class_ids?.length ? wish.subclass_ids : null;
+  if (chosen) checkSubclasses(ctx.db, user, classIds, chosen, classIds);
+  const subclassIds = chosen ?? (own ? defaultSubclasses(ctx, folder, classIds) : []);
+  return { name: cleanName(wish.name!), mime, class_ids: JSON.stringify(classIds), subclass_ids: JSON.stringify(subclassIds), folder_id: folder };
 }
 
 /** Scrive la riga di un caricamento e controlla che sia permesso: va chiamata in una transazione, che se non lo è torna indietro. */
 function write(ctx: Ctx, user: AuthUser, upload: Upload): Upload {
   ctx.db.run(
-    `INSERT INTO uploads (id, user_id, client_ref, name, size, mime, modified_at, class_ids, folder_id, sha256, replace_file_id, base_rev, created_at, updated_at, file_id)
-     VALUES (:id, :user_id, :client_ref, :name, :size, :mime, :modified_at, :class_ids, :folder_id, :sha256, :replace_file_id, :base_rev, :created_at, :updated_at, NULL)
+    `INSERT INTO uploads (id, user_id, client_ref, name, size, mime, modified_at, class_ids, subclass_ids, folder_id, sha256, replace_file_id, base_rev, created_at, updated_at, file_id)
+     VALUES (:id, :user_id, :client_ref, :name, :size, :mime, :modified_at, :class_ids, :subclass_ids, :folder_id, :sha256, :replace_file_id, :base_rev, :created_at, :updated_at, NULL)
      ON CONFLICT (id) DO UPDATE SET name = excluded.name, size = excluded.size, mime = excluded.mime, modified_at = excluded.modified_at, class_ids = excluded.class_ids,
-       folder_id = excluded.folder_id, sha256 = excluded.sha256, replace_file_id = excluded.replace_file_id, base_rev = excluded.base_rev,
+       subclass_ids = excluded.subclass_ids, folder_id = excluded.folder_id, sha256 = excluded.sha256, replace_file_id = excluded.replace_file_id, base_rev = excluded.base_rev,
        updated_at = excluded.updated_at, file_id = NULL`,
     { ...upload },
   );
@@ -265,6 +271,7 @@ function finishLater(ctx: Ctx, req: Req, uploadId: string): void {
 /** Un file di un disco collegato al server, con classi e cartella già decise da chi importa. */
 export interface Parcel extends Pick<Upload, 'client_ref' | 'name' | 'size' | 'modified_at' | 'folder_id'> {
   class_ids: string[];
+  subclass_ids: string[];
 }
 
 /** Aperto o annullato: non ne è nato nessun file. */
@@ -274,7 +281,7 @@ const UNBORN = "ifnull(file_id, '') = ''";
  * Fa entrare un file in una volta sola, per la strada dei telefoni: la riga, i byte, la registrazione. Restituisce l'id del file.
  * Se qualcosa va storto è come se non fosse mai partito: i byte sono ancora sul disco, e la prossima volta si rileggono da lì.
  */
-export async function take(ctx: Ctx, sender: Sender, { class_ids, ...parcel }: Parcel, chunks: AsyncIterable<Buffer>): Promise<string> {
+export async function take(ctx: Ctx, sender: Sender, { class_ids, subclass_ids, ...parcel }: Parcel, chunks: AsyncIterable<Buffer>): Promise<string> {
   const { id: userId } = sender.person();
   // Rimasto aperto quando il server si è fermato di colpo.
   const left = ctx.db.get<{ id: string }>(`SELECT id FROM uploads WHERE user_id = ? AND client_ref = ? AND ${UNBORN}`, userId, parcel.client_ref);
@@ -290,7 +297,7 @@ export async function take(ctx: Ctx, sender: Sender, { class_ids, ...parcel }: P
   ctx.db.tx(() => {
     // Il file nato l'altra volta è stato eliminato per sempre: questo ne prende il posto.
     ctx.db.run('DELETE FROM uploads WHERE user_id = ? AND client_ref = ? AND NOT EXISTS (SELECT 1 FROM files WHERE id = file_id)', userId, parcel.client_ref);
-    write(ctx, sender.person(), { id: uploadId, user_id: userId, ...parcel, class_ids: JSON.stringify(class_ids), ...known });
+    write(ctx, sender.person(), { id: uploadId, user_id: userId, ...parcel, class_ids: JSON.stringify(class_ids), subclass_ids: JSON.stringify(subclass_ids), ...known });
   });
   return exclusive(uploadId, async () => {
     try {

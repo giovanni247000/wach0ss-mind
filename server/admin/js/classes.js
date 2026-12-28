@@ -8,7 +8,7 @@ import { names } from './people.js';
 /** @typedef {import('./grants.js').Area} Area */
 /**
  * @typedef {{ id: string, area: Area, name: string, color: string, icon: string, description: string, scope: Scope, position: number,
- *   name_template: string | null, default_grant: Grant, item_count: number, grants: (Grant & { user_id: string })[] }} AdminClass
+ *   name_template: string | null, subclasses: { id: string, name: string, item_count: number }[], default_grant: Grant, item_count: number, grants: (Grant & { user_id: string })[] }} AdminClass
  */
 
 /** Le chiavi `icon` del contratto, con l'emoji che le disegna qui e il nome per chi non la vede. @type {Record<string, [string, string]>} */
@@ -33,7 +33,10 @@ export const PALETTE = [
 export const AREAS = /** @type {const} */ ({
   files: { title: 'Classi dei file', one: 'file', many: 'file' },
   calendar: { title: 'Classi del calendario', one: 'appuntamento', many: 'appuntamenti' },
+  expenses: { title: 'Classi delle spese', one: 'spesa', many: 'spese' },
 });
+/** Le spese sono femminili, i file e gli appuntamenti no. */
+export const ending = (/** @type {Area} */ area, /** @type {string} */ his, /** @type {string} */ hers) => (area === 'expenses' ? hers : his);
 
 /**
  * Chi vede che cosa, spiegato a chi sceglie. `widening` e `narrowing` dicono che cosa succede arrivandoci da una classe più chiusa o più aperta.
@@ -62,22 +65,29 @@ export const SCOPES = {
       narrowing: 'Appena salvi ognuno vedrà soltanto i propri appuntamenti. Vale anche per te.',
     },
   ],
+  expenses: [
+    { value: 'shared', label: 'Condivisa', about: 'Chi ha il permesso vede le spese di tutti, con gli importi.', widening: 'Appena salvi, chi può usarla vedrà anche le spese che ci hai messo tu, con gli importi.' },
+    {
+      value: 'personal', label: 'Personale', about: 'Ognuno vede soltanto le proprie spese. Quelle degli altri non le vede nemmeno chi amministra il server.',
+      narrowing: 'Appena salvi ognuno vedrà soltanto le proprie spese. Vale anche per te.',
+    },
+  ],
 };
 const optionOf = (/** @type {Area} */ area, /** @type {Scope} */ scope) => SCOPES[area].find(({ value }) => value === scope);
 
 /** Le stesse cose in poche parole, accanto al nome della classe. Che i file li può aprire anche chi amministra lo dice già `SCOPES`, dove si sceglie. */
-export function scopeNote(/** @type {{ scope: Scope }} */ { scope }) {
+export function scopeNote(/** @type {{ scope: Scope, area?: Area }} */ { scope, area = 'files' }) {
   if (scope === 'shared') return 'Condivisa';
   if (scope === 'busy') return 'Gli altri vedono solo “Occupato”';
-  return 'Ognuno vede soltanto i propri';
+  return `Ognuno vede soltanto ${ending(area, 'i propri', 'le proprie')}`;
 }
 
-/** Quanti elementi contiene. Degli appuntamenti privati degli altri il server non dice nemmeno il numero. */
+/** Quanti elementi contiene. Degli appuntamenti e delle spese private degli altri il server non dice nemmeno il numero. */
 export function contents(/** @type {{ area: Area, scope: Scope, item_count: number }} */ { area, scope, item_count }) {
   const text = counted(item_count, AREAS[area].one, AREAS[area].many);
-  return hidesItems({ area, scope }) ? `${text} ${item_count === 1 ? 'tuo' : 'tuoi'}` : text;
+  return hidesItems({ area, scope }) ? `${text} ${item_count === 1 ? ending(area, 'tuo', 'tua') : ending(area, 'tuoi', 'tue')}` : text;
 }
-export const hidesItems = (/** @type {{ area: Area, scope: Scope }} */ { area, scope }) => area === 'calendar' && scope !== 'shared';
+export const hidesItems = (/** @type {{ area: Area, scope: Scope }} */ { area, scope }) => area !== 'files' && scope !== 'shared';
 
 const PRIVACY = { shared: 0, busy: 1, personal: 2 };
 /** Restringere si può sempre; allargare pubblicherebbe ciò che è nato privato, e il server lo permette solo se non c'è nulla di altri. */
@@ -111,15 +121,15 @@ export function afterMoving(from, to, users) {
   const members = users.filter((user) => user.role === 'member' && user.active);
   const gain = members.filter(({ id }) => sees(to, id) && !sees(from, id));
   const lose = members.filter(({ id }) => sees(from, id) && !sees(to, id));
-  const things = `questi ${AREAS[from.area].many}`;
+  const things = `${ending(from.area, 'questi', 'queste')} ${AREAS[from.area].many}`;
   const notes = [];
   if (to.scope !== from.scope) notes.push(`“${to.name}” è più riservata. ${optionOf(to.area, to.scope)?.about}`);
   if (gain.length && to.scope === 'shared') notes.push(`${names(gain)} ${gain.length === 1 ? 'comincerà' : 'cominceranno'} a vedere ${things}.`);
   if (gain.length && to.scope === 'busy') notes.push(`${names(gain)} ${gain.length === 1 ? 'vedrà' : 'vedranno'} “Occupato” negli orari di ${things}.`);
   if (lose.length) {
     const one = lose.length === 1;
-    const except = from.area === 'files' ? `quelli che hanno anche un'altra classe che ${one ? 'può' : 'possono'} vedere` : `quelli per cui ${one ? 'ha' : 'hanno'} un invito`;
-    notes.push(`${names(lose)} non ${one ? 'vedrà' : 'vedranno'} più ${things}, nemmeno i propri, tranne ${except}.`);
+    const except = { files: `, tranne quelli che hanno anche un'altra classe che ${one ? 'può' : 'possono'} vedere`, calendar: `, tranne quelli per cui ${one ? 'ha' : 'hanno'} un invito`, expenses: '' }[from.area];
+    notes.push(`${names(lose)} non ${one ? 'vedrà' : 'vedranno'} più ${things}, nemmeno ${ending(from.area, 'i propri', 'le proprie')}${except}.`);
   }
   return notes;
 }
@@ -154,4 +164,5 @@ export const STARTERS = [
   { area: 'files', icon: 'music', name: 'Musica', scope: 'shared' }, { area: 'files', icon: 'person', name: 'Personale', scope: 'personal' },
   { area: 'calendar', icon: 'lock', name: 'Privato', scope: 'busy' }, { area: 'calendar', icon: 'studio', name: 'Studio', scope: 'shared' },
   { area: 'calendar', icon: 'target', name: 'Obiettivo', scope: 'shared' },
+  { area: 'expenses', icon: 'home', name: 'Casa', scope: 'shared' }, { area: 'expenses', icon: 'car', name: 'Auto', scope: 'shared' }, { area: 'expenses', icon: 'work', name: 'Lavoro', scope: 'shared' },
 ];

@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { isPrivate } from '../archive.js';
+import { asked, isPrivate, titleOf } from '../archive.js';
 import { ask, toast, toastError } from '../dialogs.js';
 import { h } from '../dom.js';
 import { pickFolder } from '../folders.js';
@@ -72,8 +72,8 @@ export function openActions(/** @type {Desk} */ desk) {
     },
     classify: (items, add) => classify(desk, items, add),
     async assign(items, classIds) {
-      const done = await each(items, { op: 'classify', class_ids: classIds, mode: 'replace' }, REFUSED.classified);
-      const main = context.classes.find(({ id }) => id === classIds[0])?.name;
+      const done = await each(items, { op: 'classify', ...asked(context.classes, classIds), mode: 'replace' }, REFUSED.classified);
+      const [main] = context.classes.filter(({ id }) => id === classIds[0]).map((klass) => titleOf(klass, classIds));
       if (done.length) toast(done.length === 1 ? `“${done[0].name}” è in ${main}` : `${number(done.length)} file in ${main}`);
     },
 

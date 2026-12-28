@@ -1,7 +1,7 @@
 # Installare Wach0ss - Mind
 
 Questa guida è per chi sa aprire un terminale e copiare un comando, non per chi lo fa di mestiere. Per l'installazione serve circa mezz'ora. Il resto si legge quando serve:
-[da fuori casa](#raggiungerlo-da-fuori-casa), [copie di sicurezza](#copie-di-sicurezza), [aggiornamenti](#aggiornare), [problemi](#se-qualcosa-non-va).
+[da fuori casa](#raggiungerlo-da-fuori-casa), [copie di sicurezza](#copie-di-sicurezza), [aggiornamenti](#aggiornare), [un altro computer](#cambiare-computer), [problemi](#se-qualcosa-non-va).
 
 Sul server il programma si chiama `nass`: è il comando che scriverai nel terminale.
 
@@ -391,6 +391,8 @@ La pagina «Dischi» non c'era nella versione 1.0.0: chi aggiorna la trova pront
 scrive tra i «Da fare» la riga nuova da mettere in `/etc/fstab`: con quella, dalla prossima accensione, il disco si ferma al primo errore grave. Se le copie vanno su un disco exFAT cambia anche
 la sua, con quella in [Copie di sicurezza](#copie-di-sicurezza): così le può leggere solo `root`.
 
+Spese e sottoclassi ci sono dalla versione 1.2.0. Chi aggiorna non ha ancora classi per le spese: le crea chi amministra, dalla pagina «Spese», e finché non lo fa gli altri non vedono nulla di nuovo.
+
 Aggiorna anche Node.js, se l'aveva installato lui: da lì vengono pure le regole dell'ora legale dei vari Paesi, che ogni tanto cambiano. Al resto del computer pensi tu, ogni tanto:
 
 ```bash
@@ -494,6 +496,23 @@ I comandi sono gli stessi, preceduti da `docker compose exec nass`. Cambiano poc
 - **Aggiornare**: `git pull`, poi `docker compose up -d --build`. I tuoi `.env` e `compose.override.yaml` restano come sono.
 - **Proxy inverso**: la porta di `NASS_HTTP_PORT` si vede solo da dentro il contenitore. Un proxy in un altro contenitore la raggiunge se condivide la sua rete, con `network_mode: "service:nass"`.
 
+## Cambiare computer
+
+Con i file si spostano anche le persone, i permessi e tutto il resto. Su quello vecchio non cancellare niente finché non hai finito.
+
+1. **Prendi i file.** Se stanno su un disco esterno vengono via con lui. Se stanno sulla scheda SD, collega un disco USB e fai una [copia di sicurezza](#copie-di-sicurezza).
+2. **Spegni il computer vecchio**, e quando è spento stacca il disco. Due computer con lo stesso Mind, accesi insieme, si confondono: con questo comando Mind non riparte nemmeno la prossima volta.
+
+   ```bash
+   sudo systemctl disable --now nass && sudo poweroff
+   ```
+
+3. **Installa Mind su quello nuovo** e collega il disco. In [Rimettere una copia](#rimettere-una-copia) i casi sono due: «cambi computer, e i file stanno su un disco esterno», oppure «ti è rimasta
+   soltanto la copia».
+4. **Guarda che ci sia tutto.** Valgono il nome utente e la password di prima, e nella rete di casa gli iPhone trovano da soli il computer nuovo. Se ti colleghi anche da fuori, ripeti
+   [quel passo](#raggiungerlo-da-fuori-casa).
+5. **Riaccendi quello vecchio, senza il disco**, e [elimina tutto](#eliminare-tutto-senza-lasciare-tracce).
+
 ## Togliere Mind
 
 ```bash
@@ -510,6 +529,28 @@ Mind si ricorda dove sono i file anche quando non ci sono più. Per ricominciare
 ```bash
 sudo rm /etc/nass/nass.env
 ```
+
+### Eliminare tutto, senza lasciare tracce
+
+Per un computer che cambia padrone, o mestiere. Non si torna indietro:
+
+```bash
+git -C wach0ss-mind pull && sudo bash wach0ss-mind/elimina.sh
+```
+
+Se la cartella `wach0ss-mind` non c'è più:
+
+```bash
+git clone https://github.com/giovanni247000/wach0ss-mind.git && sudo bash wach0ss-mind/elimina.sh
+```
+
+Prima dice che cosa sta per togliere, e va avanti solo se scrivi ELIMINA. Toglie il programma, i file di tutte le persone, le impostazioni, i programmi che aveva installato con apt e che non servono
+ad altro, il registro del sistema e la cartella `wach0ss-mind`. La copia di sicurezza non la tocca: alla fine dice dov'è.
+
+Un file eliminato si può ancora recuperare con programmi appositi, finché qualcosa non ci scrive sopra. Per questo lo script chiede se riscrivere tutto lo spazio libero. Riguarda il disco del
+sistema: se i file stavano su un altro disco e lo dai via, cancella quello per intero da un altro computer. Anche per la scheda SD, se il Raspberry non ti serve per altro, è la strada più sicura.
+
+A mano resta da togliere ciò che avevi aggiunto tu: la riga di un disco in `/etc/fstab`, la porta aperta sul router, [Tailscale](#tailscale-consigliata).
 
 ## Se qualcosa non va
 

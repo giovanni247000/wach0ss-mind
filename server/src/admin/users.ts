@@ -5,6 +5,7 @@ import { zoneOf } from '../calendar/tz.ts';
 import { hashPassword } from '../auth/passwords.ts';
 import { revokeSessions } from '../auth/sessions.ts';
 import { changeEvents } from '../calendar/model.ts';
+import { changeExpenses } from '../expenses/model.ts';
 import type { Topic } from '../core/bus.ts';
 import type { Ctx } from '../core/context.ts';
 import { jsonList, type Row } from '../core/db.ts';
@@ -288,14 +289,14 @@ export function setGrant(ctx: Ctx, userId: string, classId: string, grant: Grant
 }
 
 /**
- * Permessi cambiati, per le sole persone indicate. Per i file il telefono deve ripartire da capo; se è cambiato soltanto il calendario
- * no, basta rileggerlo. Chi amministra può già tutto: per lui cambiano solo le tabelle dei permessi.
+ * Permessi cambiati, per le sole persone indicate. Per i file il telefono deve ripartire da capo; se sono cambiati soltanto il calendario o le
+ * spese no, basta rileggerli. Chi amministra può già tutto: per lui cambiano solo le tabelle dei permessi.
  */
 export function rightsChanged(ctx: Ctx, origin: string | null, userIds: string[], areas: Set<Area>): void {
   if (!userIds.length) return;
   const all = admins(ctx);
   const members = userIds.filter((userId) => !all.includes(userId));
-  const topics: Topic[] = ['me', ...(areas.has('files') ? LIBRARY : []), ...(areas.has('calendar') ? (['calendar'] as const) : [])];
+  const topics: Topic[] = ['me', ...(areas.has('files') ? LIBRARY : []), ...(['calendar', 'expenses'] as const).filter((area) => areas.has(area))];
   if (areas.has('files')) resetSync(ctx, origin, members, topics);
   else tell(ctx, origin, topics, members);
   tell(ctx, origin, ['users', 'classes'], all);
@@ -326,7 +327,7 @@ function requireClasses(ctx: Ctx, rows: GrantRow[]): Map<string, Area> {
 export interface Legacy {
   /** Riceve ciò che è condiviso con gli altri. */
   heir: string;
-  /** false: eventi e playlist condivisi si eliminano, i file condivisi finiscono nel cestino di `heir`. */
+  /** false: eventi, spese e playlist condivisi si eliminano, i file condivisi finiscono nel cestino di `heir`. */
   keep: boolean;
   /** Riceve i file privati; null = si eliminano subito. */
   privateTo: string | null;
@@ -347,6 +348,7 @@ export function removeUser(ctx: Ctx, req: Req, user: { id: string; display_name:
     ctx,
     `SELECT f.id FROM files f WHERE f.owner_id = :gone AND ${isPrivate()}
      UNION ALL SELECT e.id FROM events e JOIN classes c ON c.id = e.class_id WHERE e.owner_id = :gone AND c.scope <> 'shared'
+     UNION ALL SELECT s.id FROM expenses s JOIN classes c ON c.id = s.class_id WHERE s.owner_id = :gone AND c.scope <> 'shared'
      UNION ALL SELECT p.id FROM playlists p WHERE p.owner_id = :gone AND NOT p.shared`,
     { gone: user.id },
   );
@@ -356,6 +358,7 @@ export function removeUser(ctx: Ctx, req: Req, user: { id: string; display_name:
   ctx.db.run("UPDATE activity SET detail = json_remove(detail, '$.note') WHERE user_id = ? AND action LIKE 'report.%'", user.id);
   const gone = passFiles(ctx, origin, user.id, legacy);
   passEvents(ctx, origin, user.id, legacy);
+  passExpenses(ctx, origin, user.id, legacy);
   passPlaylists(ctx, origin, user.id, legacy);
   const uploads = ids(ctx.db.all('SELECT id FROM uploads WHERE user_id = ? AND file_id IS NULL', user.id));
   revokeSessions(ctx, { userId: user.id }); // dopo i segnali: su un canale dal vivo già chiuso non si può più scrivere
@@ -414,6 +417,21 @@ function passEvents(ctx: Ctx, origin: string, userId: string, { heir, keep }: Le
     db.run('UPDATE events SET owner_id = ?, updated_at = ? WHERE owner_id = ?', heir, ctx.now(), userId);
     // Il proprietario non può essere tra i propri invitati.
     db.run('DELETE FROM event_guests WHERE user_id = :heir AND event_id IN (SELECT id FROM events WHERE owner_id = :heir)', { heir });
+  });
+}
+
+function passExpenses(ctx: Ctx, origin: string, userId: string, { heir, keep }: Legacy): void {
+  const { db } = ctx;
+  // Anche quelle a cui aveva contribuito: agli altri cambia l'elenco.
+  const helped = 'EXISTS (SELECT 1 FROM json_each(expenses.people) WHERE value = :gone)';
+  changeExpenses(ctx, origin, ids(db.all(`SELECT id FROM expenses WHERE owner_id = :gone OR ${helped}`, { gone: userId })), () => {
+    db.run(
+      "DELETE FROM expenses WHERE owner_id = :gone AND (NOT :keep OR class_id IN (SELECT id FROM classes WHERE scope <> 'shared'))",
+      { gone: userId, keep: Number(keep) },
+    );
+    db.run('UPDATE expenses SET owner_id = ?, updated_at = ? WHERE owner_id = ?', heir, ctx.now(), userId);
+    // Il nome se ne va, la sua parte resta: altrimenti nei conti di ieri crescerebbe quella degli altri.
+    db.run(`UPDATE expenses SET former_people = former_people + 1, people = (SELECT json_group_array(value) FROM json_each(expenses.people) WHERE value <> :gone) WHERE ${helped}`, { gone: userId });
   });
 }
 
@@ -480,7 +498,7 @@ export function register(router: Router, ctx: Ctx): void {
       if (!allowed) throw notAdmin();
       if (!Object.keys(changed).length) return;
       record(ctx, req.user.id, 'user.update', { type: 'user', id: userId, name: next.display_name }, changed);
-      if (touches('role')) resetSync(ctx, req.session.id, [userId], [...LIBRARY, 'calendar']);
+      if (touches('role')) resetSync(ctx, req.session.id, [userId], [...LIBRARY, 'calendar', 'expenses']);
       if (touches('username', 'display_name', 'color', 'role', 'active')) profileChanged(ctx, req.session.id, userId);
       else {
         tell(ctx, req.session.id, ['me'], [userId]);

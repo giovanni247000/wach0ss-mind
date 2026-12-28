@@ -24,12 +24,17 @@ const KINDS: readonly Kind[] = ['image', 'video', 'audio', 'document', 'archive'
 // Con `sort_key` "Èlite" sta tra "Edera" e "Erba", e "Foto 2" prima di "Foto 10"; con `name_key` la prima finirebbe dopo "Zucca".
 const COLUMN = { name: 'sort_key', modified: 'modified_at', created: 'created_at', recent: 'recent_at', size: 'size' } as const;
 
+/** Al posto di una sottoclasse, nell'indirizzo: i file rimasti senza. */
+const BARE = 'none';
+
 interface Filters {
   /** Id di una cartella, '' per la radice, LOOSE per "Da sistemare"; null = ovunque. */
   place: string | null;
   classes: string[];
   match: 'any' | 'all';
   unclassified: boolean;
+  /** Sottoclassi, e `BARE` per i file che di quelle classi non ne hanno nessuna. */
+  subclasses: string[];
   kinds: string[];
   owner: string | null;
   terms: string[];
@@ -52,6 +57,7 @@ function readFilters(query: URLSearchParams): Filters {
     classes: many(query, 'class', id),
     match: one(query, 'class_match', oneOf('any', 'all'), 'any'),
     unclassified: one(query, 'unclassified', oneOf('0', '1'), '0') === '1',
+    subclasses: many(query, 'subclass', (value) => (value === BARE ? BARE : id(value))),
     kinds: many(query, 'kind', oneOf(...KINDS)),
     owner: one(query, 'owner', id, null),
     terms: searchTerms(one(query, 'query', str(), '')),
@@ -104,9 +110,16 @@ function pageOf(ctx: Ctx, user: AuthUser, filters: Filters, from: Point | null, 
   const wanted = classes.filter((classId) => known.has(classId));
   if (classes.length && (match === 'all' ? wanted.length < classes.length : !wanted.length)) return { ids: [], next: null };
 
+  // Lo stesso per le sottoclassi. Senza una classe, "nessuna sottoclasse" non dice niente.
+  const isBare = filters.subclasses.includes(BARE) && wanted.length > 0;
+  const parts = !filters.subclasses.length ? [] : ctx.db
+    .all<{ id: string; class_id: string }>('SELECT id, class_id FROM subclasses WHERE id IN (SELECT value FROM json_each(?))', jsonList(filters.subclasses))
+    .flatMap((row) => (known.has(row.class_id) ? [row.id] : []));
+  if (filters.subclasses.length && !isBare && !parts.length) return { ids: [], next: null };
+
   // Solo chiedendo i file di una persona l'amministratore trova anche quelli privati.
   const others = user.role === 'admin' && owner !== null;
-  const params: Named = { ...viewer(user), folder: place || null, classes: jsonList(wanted), wanted: wanted.length, kinds: jsonList(kinds), owner, limit: limit + 1 };
+  const params: Named = { ...viewer(user), folder: place || null, classes: jsonList(wanted), wanted: wanted.length, parts: jsonList(parts), kinds: jsonList(kinds), owner, limit: limit + 1 };
   terms.forEach((term, i) => (params[`term${i}`] = term));
   const matches = terms.map((_, i) => `f.search LIKE :term${i} ESCAPE '\\'`);
 
@@ -133,6 +146,13 @@ function pageOf(ctx: Ctx, user: AuthUser, filters: Filters, from: Point | null, 
     wanted.forEach((classId, i) => (params[`class${i}`] = classId));
     // Con "tutte" servono i file in comune, che possono essere pochi anche tra classi enormi.
     sources.push(wanted.map((_, i) => `SELECT file_id FROM file_classes WHERE class_id = :class${i}`).join(match === 'all' ? ' INTERSECT ' : ' UNION ALL '));
+  }
+  if (isBare || parts.length) {
+    const has = 'EXISTS (SELECT 1 FROM file_subclasses y WHERE y.file_id = f.id AND y.subclass_id IN (SELECT value FROM json_each(:parts)))';
+    const none = `EXISTS (SELECT 1 FROM file_classes x WHERE x.file_id = f.id AND x.class_id IN (SELECT value FROM json_each(:classes))
+      AND NOT EXISTS (SELECT 1 FROM file_subclasses y JOIN subclasses s ON s.id = y.subclass_id WHERE y.file_id = f.id AND s.class_id = x.class_id))`;
+    rules.push(isBare ? `(${has} OR ${none})` : has);
+    if (!isBare) sources.push('SELECT file_id FROM file_subclasses WHERE subclass_id IN (SELECT value FROM json_each(:parts))');
   }
   if (user.role !== 'admin') sources.push(REACH);
   // "Da sistemare" e "Da classificare" sono ciò che manca, e nessun indice lo trova: se sono pochi gli id sono già pronti.

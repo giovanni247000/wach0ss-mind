@@ -1,7 +1,7 @@
-import { canDelete, canEdit, canPurge, canSee, inLibrary, inTrash, viewer, visibleClassIds } from '../access/grants.ts';
+import { canDelete, canEdit, canPurge, canSee, inLibrary, inTrash, viewer, visibleClassIds, visibleSubclassIds } from '../access/grants.ts';
 import { dayIn } from '../calendar/tz.ts';
 import type { Ctx } from '../core/context.ts';
-import type { Row } from '../core/db.ts';
+import { jsonList, type Row } from '../core/db.ts';
 import { forbidden, notFound } from '../core/errors.ts';
 import { cleanName, splitExt } from '../core/names.ts';
 import type { AuthUser } from '../core/router.ts';
@@ -34,6 +34,7 @@ export interface FileJson {
   sha256: string;
   rev: number;
   class_ids: string[];
+  subclass_ids: string[];
   owner_id: string;
   placed: boolean;
   folder_id: string | null;
@@ -66,7 +67,7 @@ const CLASH = `(CASE WHEN f.trashed_at IS NOT NULL OR NOT (${neighbour(OLDER_TWI
   WHEN ${neighbour(`${OLDER_TWIN} AND substr(s.id, -4) = substr(f.id, -4)`)} OR ${neighbour(`s.name_key = ${SUFFIXED}`)} OR ${folderCalled(SUFFIXED)} THEN 2 ELSE 1 END)`;
 
 const COLUMNS = `f.id, f.name, f.ext, f.mime, f.kind, f.size, f.sha256, f.rev, f.owner_id, f.created_at, f.modified_at, f.updated_at, f.trashed_at, f.trashed_by,
-  f.media, f.has_thumbnail, f.name_key, f.object, p.file_id IS NOT NULL AS placed, p.folder_id, ${visibleClassIds()} AS class_ids,
+  f.media, f.has_thumbnail, f.name_key, f.object, p.file_id IS NOT NULL AS placed, p.folder_id, ${visibleClassIds()} AS class_ids, ${visibleSubclassIds()} AS subclass_ids,
   f.trashed_at IS NULL AND ${canEdit()} AS can_edit, CASE WHEN f.trashed_at IS NULL THEN ${canDelete()} ELSE ${canPurge()} END AS can_delete, ${CLASH} AS clash`;
 
 /**
@@ -88,6 +89,7 @@ export function fileJson(row: Row): FileJson {
     sha256: row['sha256'],
     rev: row['rev'],
     class_ids: JSON.parse(row['class_ids']),
+    subclass_ids: JSON.parse(row['subclass_ids']),
     owner_id: row['owner_id'],
     placed: row['placed'] === 1,
     folder_id: row['folder_id'],
@@ -137,8 +139,9 @@ export interface StoredFile {
   rev: number;
   modified_at: number;
   trashed_at: number | null;
-  /** Tutte le classi, anche quelle che l'utente non vede: non vanno mai restituite così. */
+  /** Tutte le classi, anche quelle che l'utente non vede: non vanno mai restituite così. Lo stesso per le sottoclassi. */
   class_ids: string[];
+  subclass_ids: string[];
 }
 
 export type Need = 'see' | 'edit' | 'delete' | 'read' | 'restore' | 'purge';
@@ -159,7 +162,8 @@ const REFUSED: Partial<Record<Need, string>> = {
 export function requireFile(ctx: Ctx, user: AuthUser, id: string, need: Need): StoredFile {
   const row = ctx.db.get(
     `SELECT f.id, f.name, f.ext, f.mime, f.kind, f.size, f.sha256, f.object, f.owner_id, f.rev, f.modified_at, f.trashed_at, ${ALLOWED[need]} AS allowed,
-      (SELECT json_group_array(class_id) FROM (SELECT class_id FROM file_classes WHERE file_id = f.id ORDER BY position)) AS class_ids
+      (SELECT json_group_array(class_id) FROM (SELECT class_id FROM file_classes WHERE file_id = f.id ORDER BY position)) AS class_ids,
+      (SELECT json_group_array(subclass_id) FROM file_subclasses WHERE file_id = f.id) AS subclass_ids
      FROM files f WHERE f.id = ? AND ${EXISTS[need]}`,
     viewer(user),
     id,
@@ -167,7 +171,7 @@ export function requireFile(ctx: Ctx, user: AuthUser, id: string, need: Need): S
   if (!row) throw notFound('File');
   if (!row['allowed']) throw forbidden(REFUSED[need]);
   const { allowed: _, ...file } = row;
-  return { ...file, class_ids: JSON.parse(row['class_ids']) } as StoredFile;
+  return { ...file, class_ids: JSON.parse(row['class_ids']), subclass_ids: JSON.parse(row['subclass_ids']) } as StoredFile;
 }
 
 /**
@@ -175,6 +179,16 @@ export function requireFile(ctx: Ctx, user: AuthUser, id: string, need: Need): S
  * Il risultato va bene come `Content` per `ctx.media`; `class_ids` contiene tutte le classi e non va restituito.
  */
 export const readableFile = (ctx: Ctx, user: AuthUser, id: string): StoredFile => requireFile(ctx, user, id, 'read');
+
+/** Dà al file queste sottoclassi e nessun'altra. Contano solo quelle di una classe che il file ha adesso: di una tolta, o sparita intanto, non resta niente. */
+export function setSubclasses(ctx: Ctx, fileId: string, subclassIds: string[]): void {
+  ctx.db.run('DELETE FROM file_subclasses WHERE file_id = ?', fileId);
+  ctx.db.run(
+    `INSERT INTO file_subclasses (file_id, subclass_id) SELECT x.file_id, s.id FROM file_classes x JOIN subclasses s ON s.class_id = x.class_id
+     WHERE x.file_id = ? AND s.id IN (SELECT value FROM json_each(?))`,
+    fileId, jsonList(subclassIds),
+  );
+}
 
 /**
  * Il nome che un file prende quando entra per la prima volta in una classe, la sua principale: quello del modello, se la classe ne ha uno

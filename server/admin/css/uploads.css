@@ -16,7 +16,7 @@
 }
 /* Qui scorre il foglio intero: un elenco che scorre da sé dentro un altro fa perdere il segno */
 .upload-body .class-options { max-height: none; }
-.upload-body .class-options + div { margin-top: .4rem; }
+.upload-body .class-options ~ div { margin-top: .4rem; }
 .upload-foot { display: flex; align-items: center; gap: .75rem; padding: 1rem 1.5rem 1.1rem; }
 .upload-foot > button { flex: none; }
 .upload-foot > .primary[aria-disabled] { border-color: var(--edge); background: var(--side); color: var(--soft); opacity: 1; filter: none; cursor: default; }

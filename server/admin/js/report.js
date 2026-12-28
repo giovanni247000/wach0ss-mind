@@ -13,7 +13,7 @@ const LONGEST = 500;
 
 /**
  * @param {import('./parts.js').Context} context
- * @param {{ type: 'file' | 'event' | 'playlist', id: string, name: string, ownerId: string, occurrence?: string | null, mayBePrivate?: boolean }} what
+ * @param {{ type: 'file' | 'event' | 'expense' | 'playlist', id: string, name: string, ownerId: string, occurrence?: string | null, mayBePrivate?: boolean }} what
  */
 export async function report({ users, server }, { type, id, name, ownerId, occurrence, mayBePrivate = false }) {
   const owner = users.find((user) => user.id === ownerId);

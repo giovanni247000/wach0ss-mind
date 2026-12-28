@@ -3,7 +3,7 @@
 /** @typedef {'none' | 'own' | 'all'} Reach */
 /** @typedef {{ view: boolean, add: boolean, edit: Reach, delete: Reach }} Grant */
 /** @typedef {'shared' | 'busy' | 'personal'} Scope */
-/** @typedef {'files' | 'calendar'} Area */
+/** @typedef {'files' | 'calendar' | 'expenses'} Area */
 /** @typedef {{ userId: string, classId: string, grant: Grant }} Change */
 
 /** @type {Grant} */
@@ -48,13 +48,14 @@ export const grantOf = (/** @type {string} */ key, /** @type {Scope} */ scope = 
 export function describe(/** @type {Grant} */ grant, /** @type {Area} */ area, /** @type {Scope} */ scope) {
   const g = effective(grant, scope);
   if (!g.view) return LEVELS[0].about;
-  const things = area === 'files' ? 'file' : 'appuntamenti';
+  const [these, things] = /** @type {const} */ ({ files: ['i', 'file'], calendar: ['gli', 'appuntamenti'], expenses: ['le', 'spese'] })[area];
+  const [own, others] = area === 'expenses' ? ['le proprie', 'quelle'] : ['i propri', 'quelli'];
   const sees = {
-    shared: `Vede ${area === 'files' ? 'i file' : 'gli appuntamenti'} di tutti`,
+    shared: `Vede ${these} ${things} di tutti`,
     busy: 'Vede i propri appuntamenti e quando gli altri sono occupati',
-    personal: `Vede soltanto i propri ${things}`,
+    personal: `Vede soltanto ${own} ${things}`,
   }[scope];
-  const reach = (/** @type {Reach} */ r) => (r === 'all' ? 'quelli di tutti' : scope === 'shared' ? 'soltanto i propri' : 'i propri');
+  const reach = (/** @type {Reach} */ r) => (r === 'all' ? `${others} di tutti` : scope === 'shared' ? `soltanto ${own}` : own);
   const act = (/** @type {string} */ verb, /** @type {Reach} */ r) => (r === 'none' ? `non ${verb} nulla` : `${verb} ${reach(r)}`);
   let changes = `${act('modifica', g.edit)} ${g.delete === 'none' ? 'e' : 'ed'} ${act('elimina', g.delete)}`;
   if (g.edit === g.delete) changes = g.edit === 'none' ? 'non modifica e non elimina nulla' : `modifica ed elimina ${reach(g.edit)}`;

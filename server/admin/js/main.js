@@ -85,7 +85,7 @@ function enter(/** @type {any} */ bootstrap, /** @type {AbortSignal} */ signal) 
   /** Quante volte si è chiesto, e l'ultima risposta usata: se due arrivano al contrario, quella di prima è già vecchia. */
   let [asked, used] = [0, 0];
   const context = /** @type {import('./parts.js').Context} */ ({
-    me: bootstrap.me, server: bootstrap.server, users: bootstrap.users, classes: bootstrap.classes, invites: new Map(), prefs: preferences(bootstrap.me.id), live, signal,
+    me: bootstrap.me, server: bootstrap.server, users: bootstrap.users, classes: bootstrap.classes, expenseClasses: bootstrap.expense_classes ?? [], invites: new Map(), prefs: preferences(bootstrap.me.id), live, signal,
     async refresh() {
       const turn = ++asked;
       const next = await api.get('/bootstrap', signal).catch(() => null);
@@ -101,6 +101,7 @@ function enter(/** @type {any} */ bootstrap, /** @type {AbortSignal} */ signal) 
         Object.assign(context.server, next.server);
         context.users = next.users;
         context.classes = next.classes;
+        context.expenseClasses = next.expense_classes ?? [];
       }
       for (const work of [...(isNew ? listeners : []), ...(isUsedNew ? gauges : [])]) work();
     },
