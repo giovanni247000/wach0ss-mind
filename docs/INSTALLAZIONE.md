@@ -10,6 +10,7 @@ Sul server il programma si chiama `nass`: è il comando che scriverai nel termin
 - **Un computer sempre acceso**: un Raspberry Pi 4 o 5 (va bene anche il 3), un mini PC o un vecchio portatile, con Raspberry Pi OS, Debian o Ubuntu **a 64 bit**. Con un altro Linux si può
   usare [Docker](#con-docker).
 - **Un SSD per i file.** La scheda SD va bene per il sistema, non per i file: a forza di scriverci si consuma, e quando si rompe non avvisa.
+  Una chiavetta va bene per provare, non per tenerci i file di tutti.
 - **Un secondo disco per le copie di sicurezza.** Qualunque disco si può rompere, da un giorno all'altro. Se i file stanno in un posto solo, quel giorno sono persi.
 - **Un cavo di rete** tra il computer e il router. Con il Wi-Fi funziona, ma è più lento.
 - **Per ogni persona un iPhone con iOS 26.1 o successivo**, cioè dall'iPhone 11 in poi, **oppure un computer** con un browser aggiornato. L'app è solo per iPhone.
@@ -192,6 +193,43 @@ sudo certbot certonly --standalone -d casa.esempio.it --deploy-hook /opt/nass/de
 ```
 
 Poi in `/etc/nass/nass.env` togli il `#` davanti a `NASS_TLS_CERT` e `NASS_TLS_KEY`, e riavvia con `sudo systemctl restart nass`. Ai rinnovi pensa certbot.
+
+### Un tunnel di Cloudflare
+
+Per chi ha già un dominio su Cloudflare: sul router non si apre nulla, e sugli iPhone non si installa altro. La pagina di accesso però la vede chiunque, e ciò che passa si apre sui computer di Cloudflare,
+quindi in teoria lo possono leggere. Inoltre i piani normali [non sono pensati](https://www.cloudflare.com/service-specific-terms-application-services/) per film, musica e grandi quantità di file: se
+ne passano molti, Cloudflare può limitarli.
+
+1. Sul server installa [`cloudflared`](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/), e accedi con `cloudflared tunnel login`.
+2. Incolla questo, con il tuo nome nella seconda riga. Crea un tunnel solo per Mind: se ne hai altri, restano come sono.
+
+   ```bash
+   sudo bash -e <<'FINE'
+   NOME=mind.esempio.it
+   mkdir -p /etc/cloudflared && cd /etc/cloudflared
+   for c in "$(getent passwd "$SUDO_USER" | cut -d: -f6)"/.cloudflared/cert.pem /root/.cloudflared/cert.pem /etc/cloudflared/cert.pem; do if [ -f "$c" ]; then export TUNNEL_ORIGIN_CERT=$c; fi; done
+   [ -n "$TUNNEL_ORIGIN_CERT" ] || { echo "Prima scrivi: cloudflared tunnel login"; exit 1; }
+   PORTA=$(sed -n 's/^NASS_HTTP_PORT=//p' /etc/nass/nass.env)
+   if [ -z "$PORTA" ]; then
+     PORTA=18443
+     if ss -ltn | grep -q ":$PORTA "; then echo "La porta $PORTA è già usata"; exit 1; fi
+     echo "NASS_HTTP_PORT=$PORTA" >> /etc/nass/nass.env
+     systemctl restart nass
+   fi
+   [ -f mind.json ] || cloudflared tunnel create --credentials-file /etc/cloudflared/mind.json mind
+   ID=$(grep -oE '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}' mind.json | head -n 1)
+   cloudflared tunnel route dns "$ID" "$NOME"
+   printf 'tunnel: %s\ncredentials-file: /etc/cloudflared/mind.json\ningress:\n  - hostname: %s\n    service: http://127.0.0.1:%s\n  - service: http_status:404\n' "$ID" "$NOME" "$PORTA" > mind.yml
+   printf '[Unit]\nDescription=Mind da fuori casa, con Cloudflare\nWants=network-online.target\nAfter=network-online.target\n\n[Service]\nType=notify\nTimeoutStartSec=60\nExecStart=%s --no-autoupdate --config /etc/cloudflared/mind.yml tunnel run\nRestart=always\nRestartSec=5\n\n[Install]\nWantedBy=multi-user.target\n' "$(command -v cloudflared)" > /etc/systemd/system/mind-cloudflare.service
+   systemctl daemon-reload
+   systemctl enable --now mind-cloudflare
+   echo "Fatto: https://$NOME"
+   FINE
+   ```
+
+3. In Mind scrivi il nome: `https://mind.esempio.it`.
+
+Davanti a questo nome non mettere Cloudflare Access: l'app non può superare la sua pagina. Per smettere: `sudo systemctl disable --now mind-cloudflare`.
 
 ### Un proxy inverso
 
@@ -393,6 +431,8 @@ la sua, con quella in [Copie di sicurezza](#copie-di-sicurezza): così le può l
 
 Spese e sottoclassi ci sono dalla versione 1.2.0. Chi aggiorna non ha ancora classi per le spese: le crea chi amministra, dalla pagina «Spese», e finché non lo fa gli altri non vedono nulla di nuovo.
 
+Dalla versione 1.3.0 la pagina web ha i suoi temi: ognuno sceglie il proprio dal profilo, alla voce «Aspetto», e vale per quel browser.
+
 Aggiorna anche Node.js, se l'aveva installato lui: da lì vengono pure le regole dell'ora legale dei vari Paesi, che ogni tanto cambiano. Al resto del computer pensi tu, ogni tanto:
 
 ```bash
@@ -575,6 +615,9 @@ un'altra porta USB, e guarda se il computer riconosce il disco con `lsblk -f`. S
 ```bash
 sudo journalctl -u nass-dischi -u nass-dischi-lavoro -n 50
 ```
+
+**Una chiavetta o un disco nuovo non si lascia preparare.** Prima di usarlo Mind ci scrive qua e là e rilegge, perché ce ne sono di finti, che prendono tutto e non conservano quasi nulla. Se dice
+che non conserva ciò che ci scrive, usane un altro. Se dice che ha perso il contatto, collegalo direttamente al computer, in un'altra porta USB, e riprova: se succede ancora, non regge.
 
 **«La porta 8443 è già usata da un altro programma».** In `/etc/nass/nass.env` togli il `#` davanti a `NASS_PORT`, scegli un altro numero e riavvia con `sudo systemctl restart nass`. In casa gli
 iPhone trovano la porta nuova da soli; l'indirizzo da fuori casa va corretto a mano.
