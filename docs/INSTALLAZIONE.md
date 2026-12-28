@@ -200,15 +200,17 @@ Per chi ha già un dominio su Cloudflare: sul router non si apre nulla, e sugli 
 quindi in teoria lo possono leggere: dillo anche a chi inviti. Inoltre i piani normali [non sono pensati](https://www.cloudflare.com/service-specific-terms-application-services/) per film, musica e grandi quantità di file: se
 ne passano molti, Cloudflare può limitarli.
 
-1. Sul server installa [`cloudflared`](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/), e accedi con `cloudflared tunnel login`.
-2. Incolla questo, con il tuo nome nella seconda riga. Crea un tunnel solo per Mind: se ne hai altri, restano come sono.
+1. Sul server installa [`cloudflared`](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/).
+2. Incolla questo, con il tuo nome nella seconda riga. Nel terminale compare un indirizzo: aprilo, accedi a Cloudflare e scegli il dominio di quel nome, poi va avanti da solo. L'accesso e il tunnel
+   sono soltanto per Mind: se ne hai altri, restano come sono.
 
    ```bash
    sudo bash -e <<'FINE'
    NOME=mind.esempio.it
-   mkdir -p /etc/cloudflared && cd /etc/cloudflared
-   for c in "$(getent passwd "$SUDO_USER" | cut -d: -f6)"/.cloudflared/cert.pem /root/.cloudflared/cert.pem /etc/cloudflared/cert.pem; do if [ -f "$c" ]; then export TUNNEL_ORIGIN_CERT=$c; fi; done
-   [ -n "$TUNNEL_ORIGIN_CERT" ] || { echo "Prima scrivi: cloudflared tunnel login"; exit 1; }
+   QUI=/etc/mind-cloudflare
+   mkdir -p $QUI && cd $QUI
+   export HOME=$QUI TUNNEL_ORIGIN_CERT=$QUI/.cloudflared/cert.pem
+   [ -s $TUNNEL_ORIGIN_CERT ] || cloudflared tunnel login </dev/null
    PORTA=$(sed -n 's/^NASS_HTTP_PORT=//p' /etc/nass/nass.env)
    if [ -z "$PORTA" ]; then
      PORTA=18443
@@ -216,20 +218,32 @@ ne passano molti, Cloudflare può limitarli.
      echo "NASS_HTTP_PORT=$PORTA" >> /etc/nass/nass.env
      systemctl restart nass
    fi
-   [ -f mind.json ] || cloudflared tunnel create --credentials-file /etc/cloudflared/mind.json mind
+   [ -f mind.json ] || cloudflared tunnel create --credentials-file $QUI/mind.json ${NOME//./-}
    ID=$(grep -oE '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}' mind.json | head -n 1)
-   cloudflared tunnel route dns "$ID" "$NOME"
-   printf 'tunnel: %s\ncredentials-file: /etc/cloudflared/mind.json\ningress:\n  - hostname: %s\n    service: http://127.0.0.1:%s\n  - service: http_status:404\n' "$ID" "$NOME" "$PORTA" > mind.yml
-   printf '[Unit]\nDescription=Mind da fuori casa, con Cloudflare\nWants=network-online.target\nAfter=network-online.target\n\n[Service]\nType=notify\nTimeoutStartSec=60\nExecStart=%s --no-autoupdate --config /etc/cloudflared/mind.yml tunnel run\nRestart=always\nRestartSec=5\n\n[Install]\nWantedBy=multi-user.target\n' "$(command -v cloudflared)" > /etc/systemd/system/mind-cloudflare.service
+   DNS=$(cloudflared tunnel route dns $ID $NOME 2>&1) || { echo "$DNS"; exit 1; }
+   case $DNS in *"$NOME."*)
+     cloudflared tunnel delete $ID || true
+     rm -f mind.json $TUNNEL_ORIGIN_CERT
+     echo "Nella pagina di Cloudflare hai scelto un altro dominio. Incolla di nuovo tutto e scegli quello di $NOME"
+     exit 1 ;;
+   esac
+   printf 'tunnel: %s\ncredentials-file: %s/mind.json\ningress:\n  - hostname: %s\n    service: http://127.0.0.1:%s\n  - service: http_status:404\n' $ID $QUI $NOME $PORTA > mind.yml
+   printf '[Unit]\nDescription=Mind da fuori casa, con Cloudflare\nWants=network-online.target\nAfter=network-online.target\n\n[Service]\nType=notify\nTimeoutStartSec=60\nExecStart=%s --no-autoupdate --config %s/mind.yml tunnel run\nRestart=always\nRestartSec=5\n\n[Install]\nWantedBy=multi-user.target\n' "$(command -v cloudflared)" $QUI > /etc/systemd/system/mind-cloudflare.service
    systemctl daemon-reload
-   systemctl enable --now mind-cloudflare
+   systemctl enable mind-cloudflare
+   systemctl restart mind-cloudflare
    echo "Fatto: https://$NOME"
    FINE
    ```
 
-3. In Mind scrivi il nome: `https://mind.esempio.it`.
+3. In Mind, in Impostazioni › Accesso da fuori casa, scrivi `https://mind.esempio.it`.
 
-Davanti a questo nome non mettere Cloudflare Access: l'app non può superare la sua pagina. Per smettere: `sudo systemctl disable --now mind-cloudflare`.
+Davanti a questo nome non mettere Cloudflare Access: l'app non può superare la sua pagina. Per toglierlo dal server c'è il comando qui sotto; il tunnel e il nome restano nel tuo account finché non li
+elimini da lì.
+
+```bash
+sudo systemctl disable --now mind-cloudflare; sudo rm -r /etc/mind-cloudflare /etc/systemd/system/mind-cloudflare.service
+```
 
 ### Un proxy inverso
 
@@ -590,7 +604,7 @@ ad altro, il registro del sistema e la cartella `wach0ss-mind`. La copia di sicu
 Un file eliminato si può ancora recuperare con programmi appositi, finché qualcosa non ci scrive sopra. Per questo lo script chiede se riscrivere tutto lo spazio libero. Riguarda il disco del
 sistema: se i file stavano su un altro disco e lo dai via, cancella quello per intero da un altro computer. Anche per la scheda SD, se il Raspberry non ti serve per altro, è la strada più sicura.
 
-A mano resta da togliere ciò che avevi aggiunto tu: la riga di un disco in `/etc/fstab`, la porta aperta sul router, [Tailscale](#tailscale-consigliata).
+A mano resta da togliere ciò che avevi aggiunto tu: la riga di un disco in `/etc/fstab`, la porta aperta sul router, [Tailscale](#tailscale-consigliata), [il tunnel di Cloudflare](#un-tunnel-di-cloudflare).
 
 ## Se qualcosa non va
 

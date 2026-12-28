@@ -78,6 +78,13 @@ Sul server si chiama `nass`. `nass aiuto` elenca tutto; questi sono i più usati
 | `sudo nass copia /mnt/copia` | Copia di sicurezza su un altro disco |
 | `sudo nass esporta /mnt/copia/esportati` | Tutti i file in cartelle normali, con i loro nomi |
 
+## Usarlo fuori casa
+
+Senza aprire porte sul router ci sono due strade, e la guida ha i comandi pronti da incollare:
+
+- **[Una rete privata come Tailscale](docs/INSTALLAZIONE.md#raggiungerlo-da-fuori-casa)**: la più semplice, e nessuno in mezzo può leggere ciò che passa. Va installata anche sugli iPhone.
+- **[Un tunnel di Cloudflare](docs/INSTALLAZIONE.md#un-tunnel-di-cloudflare)**, se hai un dominio lì: sugli iPhone non si installa altro.
+
 ## Com'è fatto
 
 Node.js e SQLite, senza nessuna libreria esterna; le anteprime le fanno ffmpeg, libvips e Poppler, installati con apt. Il traffico è sempre cifrato, e l'app riconosce il server dalla sua
