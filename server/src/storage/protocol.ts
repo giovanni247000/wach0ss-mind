@@ -21,6 +21,7 @@ export type Code =
   | 'twin' // ce n'è un altro che non si distingue da questo
   | 'unknown_system' // non si capisce su quale disco sta il sistema: non se ne cancella nessuno
   | 'missing_program' // program, package
+  | 'old_linux' // il sistema non numera i dischi: non si può essere certi di cancellare quello scelto
   | 'mind_data' // contiene dati di Mind, e chi chiede non ha detto di volerli perdere
   // Perché adesso non si è potuto fare.
   | 'busy' // by: 'job', 'copy', 'update', 'import'. Un lavoro alla volta
@@ -35,7 +36,7 @@ export type Code =
   | 'no_space' // needed, room
   | 'disk_errors' // non conserva ciò che riceve
   | 'damaged' // il controllo ha trovato un danno che da solo non sa riparare: com'è non si collega
-  | 'fake' // claimed, real: dichiara più spazio di quanto ne ha
+  | 'fake' // claimed, real: dichiara più spazio di quanto ne ha; `real` è 0 se perde tutto ciò che riceve
   | 'erase_interrupted' // cancellato a metà
   | 'unreadable_files' // count, names: contenuti che dal disco di prima non si leggono più
   | 'not_starting' // il server con i file nuovi non parte

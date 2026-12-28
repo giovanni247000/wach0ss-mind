@@ -222,9 +222,16 @@ class Worker {
 
   /** Il motivo di un errore, con le parole che la pagina sa dire. */
   async reasonOf(error: unknown): Promise<Reason> {
+    // Se il controllo ha già visto che il disco è finto, o che perde ciò che riceve, e poi quello si stacca anche: riattaccarlo non serve.
+    if (error instanceof Stop && error.reason.code === 'fake') return error.reason;
     // Un disco che si stacca dà errori di ogni genere, qualche istante prima che il sistema dica che non c'è più.
     const absence = this.#absence();
-    if (absence) return absence;
+    if (absence) {
+      const { erase: target } = this.#order;
+      // Staccato del tutto, o tornato subito: per chi legge il registro sono due guasti diversi.
+      if (target && !this.#device) this.#computer.say(`${target.device}: era il disco numero ${target.diskseq}, adesso ${sys(this.#computer, target.device.slice('/dev/'.length), 'diskseq') ?? 'non c\'è più'}`);
+      return absence;
+    }
     if (error instanceof Stop) return error.reason;
     const code = codeOf(error);
     if (code === 'ENOSPC' || code === 'EDQUOT') return { code: 'no_space' };

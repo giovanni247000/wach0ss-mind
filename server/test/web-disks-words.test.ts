@@ -97,14 +97,19 @@ test('un lavoro si racconta a ogni passo, e quando finisce', () => {
   for (const kind of ['archive', 'backup']) {
     const { lines, notes } = failed({ code: 'unplugged' }, { kind, can_retry: false });
     assert.doesNotMatch(lines.join('\n'), /riparto da dove/);
+    assert.equal(lines.at(-1), 'Samsung PSSD T7 ha perso il contatto mentre lo preparavo. Collegalo direttamente al Raspberry, senza prolunghe e in un\'altra porta USB, e riprova. Se succede ancora, usa un altro disco: questo non regge.');
     assert.deepEqual(notes, ['Per riprovare chiudi questo avviso, e scegli di nuovo il disco.']);
   }
   assert.match(failed({ code: 'fake', ...DETAILS['fake'] }).lines[1], /^Samsung PSSD T7 dice di poter contenere 2 TB, ma ne contiene davvero 64 GB/);
+  const lost = failed({ code: 'fake', claimed: 2e12, real: 0 }, { can_retry: false });
+  assert.deepEqual([lost.lines.at(-1), lost.notes], ['Samsung PSSD T7 non conserva ciò che ci scrivo: l\'ho riletto, e non c\'era più. Di solito vuol dire che è rotto o finto: usa un altro disco.', []]);
   assert.deepEqual([failed({ code: 'unreadable_files', ...DETAILS['unreadable_files'] }).lines[1], failed({ code: 'unreadable_files', ...DETAILS['unreadable_files'] }).notes], [
     '8 file sulla scheda SD non si leggono più: “IMG_2031.jpg”, un file privato di Marco e altri 6.', ['Gli altri li posso spostare lo stesso: questi restano sulla scheda SD.']]);
   assert.match(failed({ code: 'unreadable_files', count: 1, names: ['“a.jpg”'] }).lines[1], /^1 file sulla scheda SD non si legge più: “a\.jpg”\.$/);
   // Quale dei due dischi si sta rompendo: quello dove si copia, o quello di adesso.
-  assert.match(failed({ code: 'disk_errors' }).lines[1], /^Samsung PSSD T7 dà errori mentre ci scrivo\./);
+  assert.match(failed({ code: 'disk_errors' }).lines[1], /^Samsung PSSD T7 dà errori mentre ci scrivo\. Cambia cavo e riprova\./);
+  // Una chiavetta il cavo non ce l'ha.
+  assert.match(failed({ code: 'disk_errors' }, { disk: stick() }).lines[1], /^SanDisk Ultra dà errori mentre ci scrivo\. Cambia porta USB e riprova\./);
   assert.match(failed({ code: 'disk_errors', from: true }).lines[1], /^La scheda SD dà errori mentre leggo i file da spostare\. Riprova: riparto da dove ero arrivato\. .+ copia di sicurezza/);
   assert.match(failed({ code: 'changed' }, { can_retry: false }).lines[1], /^Prima che cominciassi Samsung PSSD T7 è stato staccato, o il Raspberry si è riacceso\. .+ scegli di nuovo\.$/);
   assert.match(failed({ code: 'erase_interrupted' }, { kind: 'backup', can_retry: false }).title, /^Samsung PSSD T7 non è pronto$/);

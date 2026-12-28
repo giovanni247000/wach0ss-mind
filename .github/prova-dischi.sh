@@ -11,6 +11,7 @@ declare -A IMAGES=(
   [debian-13]=https://cloud.debian.org/images/cloud/trixie/latest/debian-13-generic-amd64.qcow2
   [ubuntu-22.04]=https://cloud-images.ubuntu.com/jammy/current/jammy-server-cloudimg-amd64.img
   [ubuntu-24.04]=https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img
+  [ubuntu-26.04]=https://cloud-images.ubuntu.com/resolute/current/resolute-server-cloudimg-amd64.img
 )
 
 mkdir -p "$WORK"

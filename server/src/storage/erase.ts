@@ -63,5 +63,7 @@ async function checkHonesty(computer: Computer, device: string, size: number): P
   const [, blocks] = /\*Usable\* size:.*\((\d+) blocks\)/.exec(out) ?? [];
   const [, power] = /block size:.*\(2\^(\d+) Bytes\)/.exec(out) ?? [];
   const room = blocks ? Number(blocks) * 2 ** Number(power ?? 9) : 0;
-  throw room ? new Stop('fake', { claimed: size, real: room }) : new Stop('disk_errors');
+  // "Approximate cache size: 31.00 MB (63488 blocks)": più di zero solo se ha preso dei dati senza un errore e poi, riletti, non c'erano più. Gli errori veri lasciano zero.
+  const [, lost] = /cache size:.*\((\d+) blocks?\)/.exec(out) ?? [];
+  throw room || Number(lost) > 0 ? new Stop('fake', { claimed: size, real: room }) : new Stop('disk_errors');
 }

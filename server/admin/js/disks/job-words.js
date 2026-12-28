@@ -1,5 +1,5 @@
 import { bytes, counted, number } from '../format.js';
-import { diskWith, homeOf, hostOf, lacking, nameOf, placeOf, progress, remaining, someOf, whyNot } from './words.js';
+import { diskWith, homeOf, hostOf, lacking, nameOf, placeOf, progress, remaining, someOf, swapOf, whyNot } from './words.js';
 
 // Che cosa si dice di un lavoro sui dischi: a che punto è, com'è finito, perché non è riuscito. Solo parole: come si mostrano lo sanno job.js e notices.js.
 
@@ -102,16 +102,19 @@ function causeOf(/** @type {Job} */ { kind, disk: known, can_retry }, /** @type 
   if (left) return left;
   switch (reason.code) {
     case 'unplugged': return reason['from'] ? `Non trovo più i file da copiare: il loro disco non risponde. Controlla che sia collegato, e riprova${again}.`
+      // Non era ancora pronto: di solito nessuno l'ha toccato, ed è lui che non regge minuti di scrittura.
+      : !can_retry ? `${disk.The} ha perso il contatto mentre l${disk.end} preparavo. Collegal${disk.end} direttamente al ${host}, senza prolunghe e in un'altra porta USB, e riprova. Se succede ancora, usa un altro disco: questo non regge.`
       : `${disk.The} si è scollegat${disk.end} a metà. Ricollegal${disk.end}, meglio in un'altra porta USB, e riprova${again}.`;
     case 'no_space': return `${start(disk.on)} non c'è abbastanza spazio${reason['needed'] ? `: ${lacking(reason['needed'], reason['room'])}` : ''}.`;
     case 'disk_errors': case 'unreadable':
-      if (kind === 'adopt') return `${disk.The} dà errori mentre l${disk.end} leggo. Cambia cavo e riprova. Se succede ancora, si sta rompendo.`;
+      if (kind === 'adopt') return `${disk.The} dà errori mentre l${disk.end} leggo. ${swapOf(known)} e riprova. Se succede ancora, si sta rompendo.`;
       return reason['from'] ? `${home.The} dà errori mentre leggo i file da spostare. Riprova${again}. Se succede ancora si sta rompendo: con una copia di sicurezza si riprende tutto su un disco nuovo, e la guida spiega come.`
-        : `${disk.The} dà errori mentre ci scrivo. Cambia cavo e riprova. Se succede ancora, usa un altro disco.`;
+        : `${disk.The} dà errori mentre ci scrivo. ${swapOf(known)} e riprova. Se succede ancora, usa un altro disco.`;
     case 'damaged': return `Ciò che c'è ${disk.on} è rovinato, e il controllo non riesce a ripararlo da solo: la guida spiega come provarci dal terminale.${
       kind === 'adopt' ? '' : ` Se invece non ti serve più premi “Lascia perdere”, e nel menu ${disk.of} scegli “Cancella tutto e usal${disk.end} per Mind…”.`}`;
     case 'read_only': return `${start(disk.on)} non si può più scrivere. Staccal${disk.end}, riattaccal${disk.end} e riprova. Se succede ancora, usa un altro disco.`;
-    case 'fake': return `${disk.The} dice di poter contenere ${bytes(reason['claimed'])}, ma ne contiene davvero ${bytes(reason['real'])}: il resto andrebbe perso. Usa un altro disco.`;
+    case 'fake': return reason['real'] ? `${disk.The} dice di poter contenere ${bytes(reason['claimed'])}, ma ne contiene davvero ${bytes(reason['real'])}: il resto andrebbe perso. Usa un altro disco.`
+      : `${disk.The} non conserva ciò che ci scrivo: l'ho riletto, e non c'era più. Di solito vuol dire che è rott${disk.end} o fint${disk.end}: usa un altro disco.`;
     case 'unreadable_files': return `${counted(reason['count'], 'file', 'file')} ${home.on} non si ${reason['count'] === 1 ? 'legge' : 'leggono'} più: ${someOf(reason)}.`;
     case 'not_starting': return kind === 'adopt' ? 'Con quei file Mind non ripartiva, quindi è tornato a quelli che usava prima.' : `Con i file ${disk.on} Mind non ripartiva, quindi sono tornato ${home.to}.`;
     case 'changed': return `Prima che cominciassi ${disk.the} è stat${disk.end} staccat${disk.end}, o il ${host} si è riacceso. Per non sbagliare disco mi sono fermato: chiudi questo avviso, e scegli di nuovo.`;

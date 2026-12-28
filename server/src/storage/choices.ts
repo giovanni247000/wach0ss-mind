@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { isPlain, isUuid } from './connect.ts';
 import { isForCopies, isForFiles, isReadable } from './formats.ts';
-import type { Found, Slice, Survey } from './list.ts';
+import { UNNUMBERED, type Found, type Slice, type Survey } from './list.ts';
 import type { Seen } from './look.ts';
 import type { Memory } from './memory.ts';
 import type { Choice, Code, Disk, Held, Known, Use, Verdict } from './protocol.ts';
@@ -66,6 +66,7 @@ export function choicesFor(disk: Found, situation: Situation): Disk['can'] {
     if (disk.isReadOnly) return no('read_only');
     if (!survey.isSure) return no('unknown_system');
     if (missing) return no('missing_program', missing);
+    if (disk.diskseq === UNNUMBERED) return no('old_linux');
     if (!contents) return no('unseen');
     if (disk.hasTwin) return no('twin');
     // Non c'è nulla da perdere.

@@ -6,7 +6,7 @@ import { start, told } from './job-words.js';
 import { note } from './pieces.js';
 import { isActive } from './state.js';
 import { bestFor } from './use.js';
-import { diskWith, doubleOf, homeOf, hostOf, knownAs, lacking, nameOf, ofDate, someOf } from './words.js';
+import { diskWith, doubleOf, homeOf, hostOf, knownAs, lacking, nameOf, ofDate, someOf, swapOf } from './words.js';
 
 // Ciò di cui chi amministra deve accorgersi: la copia che manca, il disco delle copie staccato, lo spazio che finisce, un lavoro finito male.
 // Le stesse parole servono a Panoramica, con un collegamento a Dischi, e alla pagina Dischi, con ciò che si può fare.
@@ -76,7 +76,7 @@ function failed(/** @type {import('./state.js').Storage} */ answer, /** @type {C
     unplugged: `${disk.The} non era collegat${end}.`,
     no_space: `${disk.The} è pien${end}${copy['needed'] ? `: ${lacking(copy['needed'], copy['room'])}` : ''}.`,
     read_only: `${start(disk.on)} non si può più scrivere. ${again ?? `Staccal${end}, riattaccal${end} e riprova. Se succede ancora, serve un altro disco.`}`,
-    disk_errors: `${disk.The} dà errori mentre ci scrivo. ${again ?? 'Cambia cavo e riprova. Se succede ancora, serve un altro disco.'}`,
+    disk_errors: `${disk.The} dà errori mentre ci scrivo. ${again ?? `${swapOf(backup)} e riprova. Se succede ancora, serve un altro disco.`}`,
     taken: `Nella cartella delle copie c'è qualcos'altro, per esempio la copia di un altro Mind, e non la tocco. ${backup.elsewhere ? 'Per usarne un\'altra scrivi sul server: sudo /opt/nass/deploy/install.sh --copia /percorso/della/cartella'
       : `Smetti di usarl${end} e poi sceglil${end} di nuovo: le copie ricominciano in una cartella nuova, lì accanto.`}`,
   };

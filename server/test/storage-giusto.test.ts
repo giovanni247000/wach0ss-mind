@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
-import { appendFileSync, existsSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import test, { type TestContext } from 'node:test';
+import type { Ran } from '../src/storage/computer.ts';
 import { takeHand } from '../src/storage/hands.ts';
 import { Helper } from '../src/storage/helper.ts';
 import { work } from '../src/storage/job.ts';
@@ -66,6 +67,78 @@ test('chi aspettava di cancellare un disco non ricomincia da solo dopo una riacc
   await again.start();
   const { disks } = await settled(again);
   assert.deepEqual(disks.map(({ name, uses }) => [name, uses]), [[null, ['system', 'archive']], ['Vecchio', []], ['Foto', []]]);
+});
+
+const STICK = { size: 64e9, vendor: 'USB', model: 'Flash-Disk', rm: true };
+
+test('dove Linux non numera i dischi non se ne cancella nessuno, e lo si dice prima: non si potrebbe essere certi di quale sia', async (t) => {
+  const { computer, helper, seen } = await bench(t);
+  computer.plug({ kernel: 'sda', ...STICK });
+  computer.plug({ kernel: 'sdb', ...T7 }, [{ fstype: 'ext4', uuid: DATA, label: 'Pronto' }]);
+  for (const kernel of ['sda', 'sdb']) rmSync(computer.at(`/sys/class/block/${kernel}/diskseq`));
+  const disks = await seen();
+  const blank = disks.find(({ contents }) => contents?.state === 'blank')!;
+  const no = { ok: false, code: 'old_linux' };
+  assert.deepEqual([blank.can.erase, blank.can.archive, blank.can.backup], [no, no, no]);
+  await assert.rejects(use(helper, blank, 'archive', true), refuses('old_linux'));
+  // Uno preparato dal terminale si usa com'è: lì non c'è niente da cancellare.
+  const ready = disks.find(({ name }) => name === 'Pronto')!;
+  assert.deepEqual([ready.can.erase, ready.can.archive.ok && !ready.can.archive.erase], [no, true]);
+  await use(helper, ready, 'archive');
+  await computer.rest();
+  assert.equal(readProgress(computer)!.job.state, 'done', computer.said.join('\n'));
+  assert.deepEqual(erased(computer), []);
+});
+
+/** Ciò che f3probe scrive di una chiavetta che non va. `cache`: più di zero solo se ha preso dei dati e poi, riletti, non c'erano più. */
+const verdict = (code: number, usable: number, cache: number): Ran => ({ code, err: '', out: [
+  `Bad news: The device \`/dev/sda' is ${code === 101 ? 'damaged' : 'a counterfeit of type limbo'}`, '', 'Device geometry:',
+  `\t         *Usable* size: ${(usable / 2 ** 21).toFixed(2)} GB (${usable} blocks)`, '\t        Announced size: 59.60 GB (125000000 blocks)', '\t                Module: 64.00 GB (2^36 Bytes)',
+  `\tApproximate cache size: ${(cache / 2 ** 11).toFixed(2)} MB (${cache} blocks), need-reset=no`, '\t   Physical block size: 512.00 Byte (2^9 Bytes)', '', 'Probe time: 2\'39"',
+].join('\n') });
+const ERRORS = verdict(101, 0, 0);
+
+/** Che cosa ha fatto la chiavetta, intanto che la si controllava. */
+const MOVES: Record<string, (computer: FakeComputer, stick: FakeDisk) => void> = {
+  'è rimasta collegata': () => {},
+  'si è staccata un istante': (computer) => writeFileSync(computer.at('/sys/class/block/sda/diskseq'), '99'),
+  'si è staccata': (computer, stick) => computer.yank(stick),
+};
+
+async function probed(t: TestContext, answer: Ran, move: string) {
+  const { computer, helper, seen } = await bench(t);
+  const stick = computer.plug({ kernel: 'sda', ...STICK });
+  const { diskseq: before } = stick;
+  const { run } = computer;
+  computer.run = async (program, args, options) => {
+    if (program !== 'f3probe') return run.call(computer, program, args, options);
+    MOVES[move]!(computer, stick);
+    return answer;
+  };
+  await use(helper, (await seen()).find(({ kind }) => kind === 'stick')!, 'archive', true);
+  await computer.rest();
+  const { job } = readProgress(computer)!;
+  assert.deepEqual([job.state, job.can_retry], ['failed', false], computer.said.join('\n'));
+  // Non la si formatta, e i file restano dove sono.
+  assert.deepEqual(erased(computer).filter((line) => !line.startsWith('wipefs')), []);
+  assert.equal(computer.env()['NASS_DATA_DIR'], '/var/lib/nass');
+  return { reason: job.reason, said: computer.said, before };
+}
+
+test('una chiavetta che dà errori mentre la si controlla, o che perde il contatto: sono due guasti diversi, e il registro dice quale', async (t) => {
+  assert.deepEqual((await probed(t, ERRORS, 'è rimasta collegata')).reason, { code: 'disk_errors' });
+  for (const [move, now] of [['si è staccata un istante', '99'], ['si è staccata', 'non c\'è più']] as const) {
+    const { reason, said, before } = await probed(t, ERRORS, move);
+    assert.deepEqual(reason, { code: 'unplugged' }, move);
+    assert.ok(said.includes(`/dev/sda: era il disco numero ${before}, adesso ${now}`), said.join('\n'));
+  }
+});
+
+test('una chiavetta che perde ciò che riceve, o ne tiene solo una parte: lo si dice anche se intanto si è staccata, perché riattaccarla non serve', async (t) => {
+  for (const move of Object.keys(MOVES)) {
+    assert.deepEqual((await probed(t, verdict(101, 0, 63_488), move)).reason, { code: 'fake', claimed: STICK.size, real: 0 }, move);
+    assert.deepEqual((await probed(t, verdict(102, 16_477_879, 0), move)).reason, { code: 'fake', claimed: STICK.size, real: 16_477_879 * 512 }, move);
+  }
 });
 
 /** Un disco fatto con la stessa immagine della scheda, o copiato da lei: le sue parti hanno gli stessi nomi. */

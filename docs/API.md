@@ -254,9 +254,9 @@ type Addresses = { local: string[]; remote: string | null };   // URL completi "
 - `POST /me/password` `{current_password, new_password}` → 204 (revoca le altre sessioni)
 - `GET /me/sessions` → `{items: Session[]}`, `DELETE /me/sessions/{id}` → 204
 - `DELETE /me` `{password, shared: "transfer" | "delete", new_admin_id?, erase_server?}` → 204. Elimina il proprio account; prima l'app dice quanti elementi sono coinvolti.
-  - Spariscono subito, senza cestino: file privati (§2.3), eventi `personal` e `busy`, cartelle, playlist private, caricamenti aperti, sessioni.
-  - Ciò che è condiviso con gli altri lo decide l'utente: con `transfer` file, eventi e playlist condivisi passano all'amministratore più anziano; con `delete` eventi e
-    playlist vengono eliminati e i file finiscono nel cestino di quell'amministratore, da cui spariscono dopo `trash_days`.
+  - Spariscono subito, senza cestino: file privati (§2.3), eventi `personal` e `busy`, spese `personal`, cartelle, playlist private, caricamenti aperti, sessioni.
+  - Ciò che è condiviso con gli altri lo decide l'utente: con `transfer` file, eventi, spese e playlist condivisi passano all'amministratore più anziano; con `delete` eventi,
+    spese e playlist vengono eliminati e i file finiscono nel cestino di quell'amministratore, da cui spariscono dopo `trash_days`.
   - Nel registro delle attività restano il suo nome e che cosa ha fatto, fino a 400 giorni; dei suoi accessi spariscono invece dispositivo, indirizzo IP e nome utente.
   - Se è l'ultimo amministratore (`last_admin`) e ci sono altri utenti attivi con una password serve `new_admin_id`: quella persona diventa amministratore e riceve ciò che passa di mano.
     Senza → 409 `last_admin`, `details.candidates` = id tra cui scegliere. Se restano solo utenti disattivati o mai entrati → 409 `last_admin` con `candidates: []`: prima vanno eliminati.
@@ -925,6 +925,7 @@ I `code` di un `Reason`, con ciò che portano con sé:
 | `internal` | sta dentro il computer: da qui non si stacca, e se contiene qualcosa non si cancella |
 | `twin` `unknown_system` | non si cancella nulla: ce n'è un altro che non si distingue da questo (una copia esatta non si può nemmeno usare com'è); non si capisce su quale disco sta il sistema |
 | `missing_program` | sul computer manca `program`: lo installa il pacchetto `package` |
+| `old_linux` | non si cancella nulla: prima della versione 5.15 Linux non numera i dischi, e non si può essere certi che quello sia ancora il disco scelto |
 | `mind_data` | contiene dati di Mind, e manca `lose_mind_data: true` |
 | `busy` | si aspetta che finisca `by`: `job`, `copy`, `update` (Mind si sta aggiornando), `import` |
 | `changed` | il disco non c'è più, o non è più com'era; o il computer si è riacceso prima di cominciare a cancellarlo. Si rilegge l'elenco |
@@ -934,7 +935,7 @@ I `code` di un `Reason`, con ciò che portano con sé:
 | `dirty` | Windows non l'ha chiuso bene: non ci si può scrivere |
 | `unplugged` | si è scollegato; `from: true` se è quello da cui si copiava. Per un `cleanup` è uno dei due |
 | `no_space` | si è riempito: `needed` e `room`, quando si sanno |
-| `disk_errors` `fake` | dà errori, o non conserva ciò che riceve (`from: true` se è quello da cui si copiava). Per un `cleanup` è uno dei due, e i file di prima restano finché quello nuovo non torna a scrivere; dichiara più spazio (`claimed`) di quanto ne ha (`real`) |
+| `disk_errors` `fake` | dà errori, o non conserva ciò che riceve (`from: true` se è quello da cui si copiava). Per un `cleanup` è uno dei due, e i file di prima restano finché quello nuovo non torna a scrivere; dichiara più spazio (`claimed`) di quanto ne ha (`real`, 0 se perde tutto ciò che riceve) |
 | `damaged` | il controllo del disco ha trovato un danno che da solo non sa riparare: com'è non si può collegare, si può solo cancellare |
 | `erase_interrupted` | è rimasto cancellato a metà: si sceglie di nuovo |
 | `unreadable_files` | dal disco di prima non si leggono più dei contenuti: quanti (`count`), e i primi (`names`). Per un `cleanup`: mancano in quello nuovo, e allora i file di prima non si toccano |

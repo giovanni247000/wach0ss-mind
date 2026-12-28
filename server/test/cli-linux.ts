@@ -1,8 +1,9 @@
 import { strict as assert } from 'node:assert';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { once } from 'node:events';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:https';
-import { createServer, type AddressInfo } from 'node:net';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { TestContext } from 'node:test';
@@ -16,14 +17,21 @@ import { archive, AS_NODE, FLAGS, type Ran } from './cli-help.ts';
 
 const NAMES = 'id useradd userdel chown dpkg dpkg-query apt-get apt-cache systemd-escape findmnt lsblk mount umount chattr udevadm flock systemctl systemd-run journalctl ufw curl install sleep apt-mark runuser dd'.split(' ');
 
-/** Una porta libera adesso, per un server che partirà in un altro processo. */
-export function freePort(): Promise<number> {
-  return new Promise((done) => {
-    const server = createServer().listen(0, '127.0.0.1', () => {
-      const { port } = server.address() as AddressInfo;
-      server.close(() => done(port));
-    });
-  });
+let picked = 0;
+/**
+ * Una porta libera, per un server che partirà più tardi in un altro processo. A sceglierla non può essere il sistema: prima che quello parta, qualche volta darebbe
+ * la stessa a un'altra prova. Sotto la 32000 da solo non ne dà nessuna, e ogni file di prove, che è un processo, ha le sue otto.
+ */
+export async function freePort(): Promise<number> {
+  for (let tries = 0; tries < 8; tries++) {
+    const port = 20_000 + (process.pid % 1500) * 8 + picked++ % 8;
+    const server = createServer().listen(port, '127.0.0.1');
+    if (!(await once(server, 'listening').then(() => true, () => false))) continue;
+    server.close();
+    await once(server, 'close');
+    return port;
+  }
+  throw new Error('Nessuna delle otto porte di questo file di prove è libera');
 }
 
 export function program(path: string, text: string): void {

@@ -139,7 +139,9 @@ async function readRows(computer: Computer): Promise<{ rows: Row[]; plugged: Map
   }
 }
 
-const diskseqOf = (computer: Computer, row: Row): string => sys(computer, row.kname, 'diskseq') ?? '0';
+/** Da Linux 5.15 il sistema dà un numero nuovo a ogni disco che compare. Prima non lo dice, e un disco non si distingue da quello che ne ha preso il posto. */
+export const UNNUMBERED = '0';
+const diskseqOf = (computer: Computer, row: Row): string => sys(computer, row.kname, 'diskseq') ?? UNNUMBERED;
 
 export async function survey(computer: Computer): Promise<Survey> {
   const { rows, plugged } = await readRows(computer);

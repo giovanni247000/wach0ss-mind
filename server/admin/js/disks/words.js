@@ -29,6 +29,8 @@ const proper = (end, name) => ({ end, noun: name, the: name, The: name, on: `su 
 const THINGS = { disk: ['o', 'disco'], stick: ['a', 'chiavetta'], card: ['a', 'scheda'], memory: ['a', 'memoria'], internal: ['o', 'disco'] };
 /** Che cos'è, in una parola: "la chiavetta". */
 export const thingOf = (/** @type {Known} */ { kind }) => common(...THINGS[kind]);
+/** Che cosa provare prima di dare la colpa al disco: una chiavetta il cavo non ce l'ha. */
+export const swapOf = (/** @type {Known} */ { kind }) => (kind === 'stick' ? 'Cambia porta USB' : 'Cambia cavo');
 
 /** Come chiamare un disco: con il suo nome, o con ciò che è se non ne ha uno. */
 export function nameOf(/** @type {Known} */ disk) {
@@ -249,6 +251,7 @@ export function whyNot(reason, { disk = null, use = null } = {}) {
     case 'twin': return 'Ce n\'è un altro che non si distingue da questo. Scollega quello che non vuoi usare, e riprova.';
     case 'unknown_system': return 'Non capisco su quale disco sta il sistema, e finché è così non cancello nulla: la guida spiega come fare dal terminale.';
     case 'missing_program': return `Sul server manca un programma. Scrivi lì “sudo apt install ${reason['package']}”, poi riprova.`;
+    case 'old_linux': return `Il Linux di questo computer è troppo vecchio perché io possa cancellare un disco con la certezza che è proprio quest${end}: serve la versione 5.15 o una più nuova. Aggiorna il sistema e riprova, oppure preparal${end} dal terminale: la guida spiega come.`;
     case 'mind_data': return 'Qui ci sono dei file di Mind che prima non si vedevano. Chiudi e controlla l\'elenco.';
     case 'changed': return 'Il disco è stato staccato o cambiato mentre questa finestra era aperta. Chiudila e controlla l\'elenco.';
     case 'desktop': return `È apert${end} sulla scrivania del computer su cui gira Mind: chiudil${end} lì, e riprova.`;

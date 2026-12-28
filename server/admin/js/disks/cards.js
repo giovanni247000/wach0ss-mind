@@ -60,7 +60,7 @@ function obstacles(/** @type {Desk} */ { answer }, /** @type {Disk} */ disk, /**
   const lines = [
     refusal(disk, 'backup', 'read_only'), disk.contents?.mind && refusal(disk, 'adopt', 'newer'),
     answer.available && !answer.backup && refusal(disk, 'backup', 'too_small'),
-    isOnlyToErase && refusal(disk, 'erase', 'replug', 'internal', 'twin', 'unknown_system', 'missing_program'),
+    isOnlyToErase && refusal(disk, 'erase', 'replug', 'internal', 'twin', 'unknown_system', 'missing_program', 'old_linux'),
   ];
   return lines.filter((line) => typeof line === 'string');
 }
@@ -70,7 +70,7 @@ function moreUses(/** @type {Desk} */ desk, /** @type {Disk} */ disk) {
   const { backup, archive } = disk.can;
   const { end } = thingOf(disk);
   const canErase = waysFor(desk, disk, { erases: true }).length > 0;
-  const why = refusal(disk, 'erase', 'replug', 'internal', 'twin', 'unknown_system', 'missing_program');
+  const why = refusal(disk, 'erase', 'replug', 'internal', 'twin', 'unknown_system', 'missing_program', 'old_linux');
   /** @type {(Entry | false)[]} */
   const entries = [
     backup.ok && !backup.erase && !hasOurCopy(disk) && { label: `Usal${end} per la copia di sicurezza…`, icon: 'copies', run: () => void askBackup(desk, disk) },
