@@ -58,8 +58,8 @@ main[data-layout=fill] { display: flex; flex-direction: column; padding-bottom: 
 /* Classi, persone, file. Il colore di una classe lo sceglie chi amministra: se è quasi bianco, o di notte quasi nero, quanto basta perché si veda lo stesso */
 :is(.tile, .chip, .thumb, .division) { --tone: var(--c); }
 @supports (color: oklch(from red l c h)) {
-  :is(.tile, .chip, .thumb, .division) { --tone: oklch(from var(--c) min(l, .68) c h); }
-  @media (prefers-color-scheme: dark) { :is(.chip, .thumb, .division) { --tone: oklch(from var(--c) max(l, .6) c h); } }
+  .tile { --tone: oklch(from var(--c) min(l, .68) c h); }
+  :is(.chip, .thumb, .division) { --tone: oklch(from var(--c) clamp(.6 * var(--dark), l, .68 + .32 * var(--dark)) c h); }
 }
 .tile, .avatar { flex: none; display: grid; place-items: center; width: 2.25rem; height: 2.25rem; line-height: 1; }
 .tile { border-radius: .65rem; background: linear-gradient(160deg, color-mix(in srgb, var(--tone) 76%, #fff), var(--tone)); color: #fff; forced-color-adjust: none; }

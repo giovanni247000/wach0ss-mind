@@ -8,6 +8,7 @@ import { devices } from '../profile/devices.js';
 import { editProfile } from '../profile/edit.js';
 import { signOut } from '../profile/leaving.js';
 import { changePassword } from '../profile/password.js';
+import { themes } from '../themes.js';
 
 /** @typedef {import('../parts.js').Page} Page */
 /** @typedef {import('../parts.js').Context['me']} Me */
@@ -26,7 +27,7 @@ export function profile(/** @type {Page} */ page) {
     swap(server, connection(context));
   };
   draw();
-  page.body.append(h('div', { class: 'profile' }, who, space, linked.element,
+  page.body.append(h('div', { class: 'profile' }, who, themes(), space, linked.element,
     section('Sicurezza', 'Dopo il cambio l\'accesso resta aperto solo qui.', textButton({ icon: 'permissions', label: 'Cambia password', onclick: async () => (await changePassword(context)) && linked.reload() })),
     server, about(context),
     section('Account', null, h('div', { class: 'actions' },

@@ -9,10 +9,12 @@ import { login, setup } from './pages/enter.js';
 import { failure, skeleton } from './parts.js';
 import { invitation, mayUse } from './profile/invite.js';
 import { openShell } from './shell.js';
+import { wear } from './themes.js';
 import { forgetThumbs } from './thumbs.js';
 
 // Avvio: da configurare, da accedere, con un invito, o dentro.
 
+wear();
 const root = /** @type {HTMLElement} */ (document.getElementById('app'));
 /** Da dove si comincia. */
 const HOME = '#/file';

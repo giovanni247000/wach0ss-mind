@@ -62,6 +62,12 @@ test('i file che la pagina nomina si conservano: a ogni versione hanno un altro 
     assert.equal(headers['cache-control'], 'max-age=31536000, immutable');
     assert.deepEqual(body, (await raw(base, `/${file}`)).body);
   }
+  // Lo stile nomina gli sfondi come se gli stessero accanto, quindi con la sua versione.
+  for (const [file, type] of [['aurora.jpg', 'image/jpeg'], ['logo.svg', 'image/svg+xml']] as const) {
+    const { status, headers, body } = await raw(base, `/${version}/${file}`);
+    assert.deepEqual([status, headers['content-type'], headers['cache-control']], [200, type, 'max-age=31536000, immutable'], file);
+    assert.deepEqual(body, readFileSync(join(ROOT, 'sfondi', file)));
+  }
   // Una pagina rimasta aperta durante un aggiornamento: il file è quello di adesso, e non si conserva con il nome di prima.
   const old = await raw(base, `/${'x'.repeat(22)}/mind.js`);
   assert.deepEqual([old.status, old.headers['cache-control']], [200, 'no-cache']);
@@ -119,6 +125,7 @@ test('ogni file nominato dal pannello esiste, e nessuno resta senza chi lo usa',
     for (const [, path] of source(file).matchAll(/(?:from|import) '(\.[^']+)'/g)) named.add(posix.join('/', dirname(file), path!));
     for (const [, path] of source(file).matchAll(/src: '(\/[^']+)'/g)) named.add(path!);
   }
+  for (const file of FILES.filter((name) => name.endsWith('.css'))) for (const [, name] of source(file).matchAll(/url\('([\w-]+\.\w+)'\)/g)) named.add(`/sfondi/${name}`);
   assert.deepEqual([...named].filter((path) => !known.has(path)), []);
   assert.deepEqual([...known].filter((path) => !named.has(path)), []);
 });
@@ -137,7 +144,8 @@ test('nel codice non c\'è modo di trasformare un testo in HTML, né nulla che l
     for (const [, target] of code.matchAll(/href: [`']([^`']*)/g)) assert.ok(/^#\//.test(target!), `${file}: ${target}`);
   }
   for (const file of FILES.filter((name) => name.endsWith('.css'))) {
-    for (const [, target] of source(file).matchAll(/url\(["']?([^"')]*)/g)) assert.ok(target!.startsWith('data:'), `${file}: ${target}`);
+    // Gli sfondi dei temi li serve lo stesso server; altro da fuori non arriva.
+    for (const [, target] of source(file).matchAll(/url\(["']?([^"')]*)/g)) assert.ok(target!.startsWith('data:') || FILES.includes(`sfondi/${target}`), `${file}: ${target}`);
     assert.ok(!source(file).includes('@import'), file);
   }
 });

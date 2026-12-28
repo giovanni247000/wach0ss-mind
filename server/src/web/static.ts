@@ -38,7 +38,10 @@ function load(): Site {
   const sheets = [...html.matchAll(/^<link rel="stylesheet" href="([^"]+)">\n/gm)];
   const script = joinModules(new Map(files.map((file) => [`/js/${file}`, read(`js/${file}`)])), '/js/main.js');
   const style = sheets.map(([, path]) => read(path!)).join('\n');
-  const version = tagOf(html + script + style);
+  // Gli sfondi dei temi: li nomina lo stile, come se gli stessero accanto.
+  const pictures = readdirSync(join(ROOT, 'sfondi')).filter((file) => /\.(jpg|svg)$/.test(file))
+    .map((file): [string, Asset] => [`/${file}`, assetOf(file.endsWith('.svg') ? 'image/svg+xml' : 'image/jpeg', readFileSync(join(ROOT, 'sfondi', file)))]);
+  const version = tagOf(html + script + style + pictures.map(([, { tag }]) => tag).join(''));
   const page = html.replace(sheets.map(([line]) => line).join(''), `<link rel="stylesheet" href="/${version}/mind.css">\n`).replace('"/js/main.js"', `"/${version}/mind.js"`);
   return {
     version,
@@ -47,6 +50,7 @@ function load(): Site {
       ['/mind.js', assetOf('text/javascript; charset=utf-8', Buffer.from(script))],
       ['/mind.css', assetOf('text/css; charset=utf-8', Buffer.from(style))],
       ['/icon.png', assetOf('image/png', readFileSync(join(ROOT, 'icon.png')))],
+      ...pictures,
     ]),
   };
 }
@@ -81,7 +85,7 @@ export async function serveWeb(req: IncomingMessage, res: ServerResponse, path: 
     return;
   }
   // Con la versione di prima, se intanto il server è stato aggiornato, si dà il file di adesso.
-  const [, version, plain = path] = /^\/([\w-]{22})(\/mind\.(?:js|css))$/.exec(path) ?? [];
+  const [, version, plain = path] = /^\/([\w-]{22})(\/[\w-]+\.(?:js|css|jpg|svg))$/.exec(path) ?? [];
   const asset = SITE.assets.get(plain);
   if (!asset) {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end(req.method === 'HEAD' ? undefined : 'Questa pagina non esiste. Mind si apre dall\'indirizzo del server, senza nulla dopo la porta.');

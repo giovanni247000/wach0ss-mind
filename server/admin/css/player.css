@@ -101,7 +101,7 @@ html:has(.stage) { overflow: hidden; }
   --soft: color-mix(in srgb, var(--text) 78%, transparent); --edge: color-mix(in srgb, var(--text) 60%, transparent);
   position: fixed; inset: 0; z-index: 8; display: grid; justify-content: center; align-content: center; gap: 0 4rem; padding: 3.5rem 2.5rem 2rem; overflow-y: auto; overscroll-behavior: contain;
   grid-template: "cover" auto "heading" auto "scrub" auto "transport" auto "extras" auto / minmax(0, 32rem);
-  background: linear-gradient(oklch(.89 min(var(--n), .065) var(--h)), oklch(.965 min(var(--n), .02) var(--h)));
+  background: linear-gradient(oklch(calc(.89 - .55 * var(--dark)) min(var(--n), .065 + .02 * var(--dark)) var(--h)), oklch(calc(.965 - .775 * var(--dark)) min(var(--n), .02 + .025 * var(--dark)) var(--h)));
 }
 .stage:focus { outline: 0; }
 .stage .stage-close { position: fixed; top: 1rem; left: 1.25rem; }
@@ -183,9 +183,6 @@ body:has(.player:not([hidden])):has(.stage) #messaggi { inset: .75rem 4rem auto;
   .stage .stage-cover { align-self: center; width: 100%; margin: 0; }
   .stage-queued .stage-cover { display: none; }
   .stage-queued .queue { height: 0; min-height: 100%; margin-top: 0; }
-}
-@media (prefers-color-scheme: dark) {
-  .stage { background: linear-gradient(oklch(.34 min(var(--n), .085) var(--h)), oklch(.19 min(var(--n), .045) var(--h))); }
 }
 @media (prefers-reduced-motion: no-preference) {
   .stage { animation: stage-in .2s ease-out; }

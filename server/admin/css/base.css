@@ -1,7 +1,9 @@
 /* Colori, testo, pulsanti, campi, finestre. I colori delle classi sono gli unici forti: tutto il resto resta quieto. */
 
-:root {
+/* `--dark` è 0 di giorno e 1 di notte: con quello i colori scelti dalle persone restano leggibili anche quando a decidere è il tema, e non il computer. */
+:root, [data-theme=mind] {
   color-scheme: light dark;
+  --dark: 0;
   --page: #fff;
   --side: #f4f6f6;
   --line: #dde3e3;
@@ -16,7 +18,8 @@
   --radius: .5rem;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root, [data-theme=mind] {
+    --dark: 1;
     --page: #121718;
     --side: #0c1011;
     --line: #2a3234;

@@ -105,10 +105,7 @@
 /* Il colore di una classe lo sceglie una persona, e può essere quasi bianco o quasi nero: la tinta resta quella, cambia quanto è chiara. */
 :is(.entry-dots i, .filter, .class-tiles a, .class-labels a) { --tone: var(--c); }
 @supports (color: oklch(from red l c h)) {
-  :is(.entry-dots i, .filter, .class-tiles a, .class-labels a) { --tone: oklch(from var(--c) min(l, .72) c h); }
-  @media (prefers-color-scheme: dark) {
-    :is(.entry-dots i, .filter, .class-tiles a, .class-labels a) { --tone: oklch(from var(--c) max(l, .6) c h); }
-  }
+  :is(.entry-dots i, .filter, .class-tiles a, .class-labels a) { --tone: oklch(from var(--c) clamp(.6 * var(--dark), l, .72 + .28 * var(--dark)) c h); }
 }
 .entry[data-busy] { opacity: .45; }
 .entry[data-sound] .entry-name { color: var(--accent); font-weight: 600; }

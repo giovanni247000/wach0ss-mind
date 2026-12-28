@@ -1,0 +1,47 @@
+/* I temi: per ognuno i colori e uno sfondo, che si intravede dietro al foglio e al menu. Senza `data-theme` la pagina è quella di sempre. */
+
+/* Serve al suo riquadro nella scelta, quando è in uso un altro */
+[data-theme=mind] { --backdrop: none; --veil: 100%; }
+/* `--veil` e `--haze` sono quanto coprono il foglio e il menu: anche nel punto più sfavorevole dello sfondo i testi restano sopra 4,5:1 */
+[data-theme=wach0ss], [data-theme=aurora], [data-theme=galassia], [data-theme=bosco] {
+  color-scheme: dark; --dark: 1; --danger: #ff9a8f; --warn: #ebc46f; --warn-page: #2a2416;
+  --veil: 66%; --haze: 44%; --closed: rgb(0 0 0 / .17); --open: rgb(255 255 255 / .045);
+}
+[data-theme=wach0ss] { --page: #100f30; --side: #1d1b4b; --line: #35336b; --edge: #8380c0; --text: #f1f0fb; --soft: #bcb9de; --accent: #5fe0ea; --on: #06262c; --backdrop: url('wach0ss.jpg'); }
+[data-theme=aurora] { --page: #08182a; --side: #11283f; --line: #24415b; --edge: #6d8aa3; --text: #ecf4f7; --soft: #b0c2ce; --accent: #4fe3b5; --on: #04241b; --backdrop: url('aurora.jpg'); }
+[data-theme=galassia] { --page: #120b2a; --side: #1f1541; --line: #3b2c66; --edge: #8a7ab8; --text: #f1edfb; --soft: #c0b5da; --accent: #c3a6ff; --on: #1c0d3d; --backdrop: url('galassia.jpg'); }
+[data-theme=bosco] { --page: #04231b; --side: #0c352a; --line: #1e4d3f; --edge: #6a9585; --text: #ebf5ee; --soft: #aec8bc; --accent: #c8f06a; --on: #1a2a00; --backdrop: url('bosco.jpg'); }
+[data-theme=tramonto] {
+  color-scheme: light; --dark: 0; --danger: #b3261e; --warn: #7a5200; --warn-page: #fbf3e2;
+  --veil: 64%; --haze: 56%; --closed: rgb(90 20 40 / .05); --open: rgb(255 255 255 / .4);
+  --page: #fff2ee; --side: #fde1dc; --line: #eec6c0; --edge: #9c7078; --text: #2b1620; --soft: #6a4650; --accent: #922641; --on: #fff; --backdrop: url('tramonto.jpg');
+}
+
+/* Lo sfondo sta fermo dietro a tutto, anche dove a scorrere è la pagina intera */
+:root[data-theme] body { background: var(--page); }
+:root[data-theme] body::before { content: ''; position: fixed; inset: 0; z-index: -1; background: var(--backdrop) center / cover no-repeat; }
+:root[data-theme=wach0ss] body::after { content: ''; position: fixed; right: max(2.5rem, 4vw); bottom: 6.5rem; z-index: -1; width: min(46rem, 100vw - 5rem); aspect-ratio: 724 / 300; background: url('logo.svg') center / contain no-repeat; opacity: .42; }
+:root[data-theme] :is(.sheet, .gate) { background: color-mix(in srgb, var(--page) var(--veil), transparent); }
+/* Ciò che resta fermo mentre il resto gli scorre sotto: a riposo non si nota, poi sfuma ciò che copre */
+:root[data-theme] :is(.entries-table thead, .cal-top, .cal-list-title, .disk-bar, .music-bar, .savebar) {
+  background: color-mix(in srgb, var(--page) 35%, transparent); -webkit-backdrop-filter: blur(1.25rem); backdrop-filter: blur(1.25rem);
+}
+@media (min-width: 56.01rem) {
+  :root[data-theme] :is(.side, .player) { background: color-mix(in srgb, var(--page) var(--haze), transparent); }
+  :root[data-theme] .pane { background: none; }
+}
+/* Chi chiede più contrasto o meno trasparenze ha i colori del tema, senza sfondo */
+@media (prefers-contrast: more), (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  :root[data-theme] body::before, :root[data-theme=wach0ss] body::after { display: none; }
+}
+
+/* La scelta, nel profilo: ogni tema è una pagina in piccolo */
+.themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: 1.1rem 1rem; max-width: 58rem; }
+.theme { position: relative; display: grid; gap: .45rem; font-weight: 500; text-align: center; cursor: pointer; }
+.theme input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; }
+.theme-picture { position: relative; display: block; aspect-ratio: 16 / 10; border-radius: .8rem; background: var(--side) var(--backdrop) center / cover; box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+.theme-picture::after { content: ''; position: absolute; inset: 9% 6% 9% 30%; border: 1px solid var(--line); border-radius: .4rem; background: color-mix(in srgb, var(--page) var(--veil), transparent); }
+.theme-picture[data-theme=wach0ss]::before { content: ''; position: absolute; inset: 24% 10% 24% 34%; z-index: 1; background: url('logo.svg') center / contain no-repeat; }
+.theme:hover .theme-picture { filter: brightness(1.08); }
+.theme :checked + .theme-picture { outline: 3px solid var(--accent); outline-offset: 2px; }
+.theme :focus-visible + .theme-picture { outline: 3px solid var(--text); outline-offset: 2px; }
