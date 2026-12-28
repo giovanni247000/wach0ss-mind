@@ -86,7 +86,7 @@ test('elimina.sh finisce il lavoro anche se Mind era già stato tolto, o se il d
   const lost = await eliminate(pi, top, 'ELIMINA\ns\n');
   assert.match(lost, /adesso lì non ci sono: forse il loro disco è scollegato\. Quelli restano come sono\./);
   assert.ok(lost.includes(`In ${top} c'è qualcosa di tuo: l'ho lasciata.\n`), lost);
-  assert.deepEqual(pi.asked('dd'), ['dd if=/dev/zero bs=4M status=progress']);
+  assert.deepEqual(pi.asked('dd'), ['dd if=/dev/zero bs=4M status=progress', 'dd if=/dev/zero bs=4k']);
   assert.ok(existsSync(join(`${data}-altrove`, 'nass.db')));
   assert.ok(traces(pi).every((path) => path.startsWith('var/lib/nass-altrove')), traces(pi).join('\n'));
   assert.deepEqual(readdirSync(pi.path('var/lib')).filter((name) => name.startsWith('.')), []);

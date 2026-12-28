@@ -5,6 +5,7 @@
 #   bash .github/prova-installazione.sh prima [opzioni di install.sh]    installa e prova
 #   bash .github/prova-installazione.sh aggiorna COMMIT [opzioni]        installa la versione che c'era in quel commit, la usa, e passa a questa
 #   bash .github/prova-installazione.sh dopo                             controlla che ci sia ancora tutto, per esempio dopo un riavvio, e toglie
+#   bash .github/prova-installazione.sh spazio                           solo l'ultima parte: ciò che si elimina non si può recuperare
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -52,6 +53,28 @@ find /etc /var/log /var/lib/systemd /usr/local "${since[@]}" -type f -size -50M 
 journalctl --quiet --no-pager --output cat --unit 'nass*' 2>/dev/null || true # se non ce n'è nessuno dà errore
 END
 )
+
+# Un disco piccolo con dentro i file di un Mind, e uno eliminato prima: quello vero ci metterebbe troppo a riempirsi. Alla fine si cercano nel disco nudo, come farebbe chi li vuole recuperare.
+overwritten() {
+  local image=$WORK/piccolo.img folder=/srv/piccolo
+  title 'Ciò che elimina non si può recuperare'
+  mkdir -p "$WORK"
+  truncate -s 400M "$image"
+  mkfs.ext4 -q "$image"
+  sudo mkdir -p "$folder"
+  sudo mount -o loop "$image" "$folder"
+  sudo mkdir -p "$folder"/{run,etc/nass,var/lib/nass/objects}
+  echo "NASS_DATA_DIR=$folder/var/lib/nass" | sudo tee "$folder/etc/nass/nass.env" >/dev/null
+  awk 'BEGIN { for (i = 0; i < 600000; i++) print "contenuto riservato di una persona" }' | sudo tee "$folder/var/lib/nass/objects/uno" "$folder/di-prima" >/dev/null
+  sync
+  sudo rm "$folder/di-prima"
+  grep -qa 'contenuto riservato' "$image" || fail 'questa prova non prova nulla'
+  eliminate s "$folder"
+  sudo umount "$folder"
+  printf 'Pezzi rimasti: '
+  if grep -ac 'contenuto riservato' "$image"; then fail 'si può ancora recuperare'; fi
+  rm "$image"
+}
 
 # Chi ha già Mind, dalla prima versione uscita in poi: git pull, e di nuovo install.sh.
 upgrade() {
@@ -232,22 +255,8 @@ after() {
   command -v curl >/dev/null || fail 'ha tolto anche un programma di base'
   if [ -e /.dockerenv ] && command -v ffmpeg; then fail 'ha lasciato i programmi che aveva installato'; fi
 
-  if [ ! -e /.dockerenv ]; then
-    title 'Ciò che elimina non si può recuperare'
-    # Un disco piccolo, con dentro i file di un Mind: quello vero ci metterebbe troppo a riempirsi.
-    truncate -s 400M "$WORK/piccolo.img"
-    mkfs.ext4 -q "$WORK/piccolo.img"
-    sudo mkdir /srv/piccolo
-    sudo mount -o loop "$WORK/piccolo.img" /srv/piccolo
-    sudo mkdir -p /srv/piccolo/{run,etc/nass,var/lib/nass/objects}
-    awk 'BEGIN { for (i = 0; i < 600000; i++) print "contenuto riservato di una persona" }' | sudo tee /srv/piccolo/var/lib/nass/objects/uno >/dev/null
-    echo NASS_DATA_DIR=/srv/piccolo/var/lib/nass | sudo tee /srv/piccolo/etc/nass/nass.env >/dev/null
-    sync
-    grep -qa 'contenuto riservato' "$WORK/piccolo.img" || fail 'questa prova non prova nulla'
-    eliminate s /srv/piccolo
-    sudo umount /srv/piccolo
-    if grep -qa 'contenuto riservato' "$WORK/piccolo.img"; then fail 'si può ancora recuperare'; fi
-  fi
+  # In un contenitore il disco è quello di chi lo ospita.
+  if [ ! -e /.dockerenv ]; then overwritten; fi
   printf '\n\nTutto a posto.\n'
 }
 
@@ -255,5 +264,6 @@ case ${1-} in
   prima) shift; first "$@" ;;
   aggiorna) shift; upgrade "$@" ;;
   dopo) after ;;
+  spazio) overwritten ;;
   *) sed -n '2,/^set/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; exit 2 ;;
 esac

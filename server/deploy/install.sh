@@ -1015,12 +1015,22 @@ remove_download() {
 
 # Riempie di zeri lo spazio libero, poi lo restituisce. Il file perde il suo nome prima di crescere: comunque ci si fermi, lo spazio torna libero da solo.
 overwrite() {
-  local file=$ROOT/var/lib/.spazio-libero
+  local file=$ROOT/var/lib/.spazio-libero disk reserve kept=''
+  # ext4 tiene per sé qualche blocco che nessun file può avere, e lì resterebbe ciò che c'era: finché si riempie il disco ci rinuncia.
+  disk=$(findmnt -n -o MAJ:MIN --target "$ROOT/var/lib" 2>/dev/null) || disk=''
+  reserve=/sys/fs/ext4/$(basename "$(readlink -f "/sys/dev/block/${disk// /}" || echo nessuno)")/reserved_clusters
+  if [ -w "$reserve" ]; then
+    kept=$(cat "$reserve")
+    echo 0 >"$reserve"
+  fi
+  sync # lo spazio dei file appena eliminati si può riusare solo da qui in poi
   exec 8>"$file"
   rm "$file"
   dd if=/dev/zero bs=4M status=progress >&8 || true
+  dd if=/dev/zero bs=4k >&8 2>/dev/null || true # gli ultimi pezzetti, dove uno grande non ci sta
   sync
   exec 8>&-
+  [ -z "$kept" ] || echo "$kept" >"$reserve"
 }
 
 # ----------------------------------------------------------------
