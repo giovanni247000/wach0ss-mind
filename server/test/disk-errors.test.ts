@@ -244,21 +244,23 @@ Object.assign(disks, { same: () => false, isReadOnly: () => ${locked}, errors: (
 }
 
 test('il server si ferma con il codice che lo fa ricollegare, se serve e se qualcuno lo può fare', async (t) => {
+  // Chi deve fermarsi ha tutto il tempo: su un computer carico ci mette di più. Gli altri si aspettano fino in fondo.
+  const patience = 40;
   const [dead, frozen, again, locked, deadAgain, alone, start, moving, moved] = await Promise.all([
-    serve(t, { stuck: 'all' }),
-    serve(t, { stuck: 'write' }),
+    serve(t, { stuck: 'all', patience }),
+    serve(t, { stuck: 'write', patience }),
     // Lo hanno appena ricollegato: finché si legge si resta accesi, altrimenti ci si riprova.
     serve(t, { stuck: 'write', back: true }),
     // Era già così quando il server è partito.
     serve(t, { stuck: 'write', locked: true }),
-    serve(t, { stuck: 'all', back: true }),
+    serve(t, { stuck: 'all', back: true, patience }),
     // In un contenitore, o sul disco del sistema.
     serve(t, { stuck: 'all', loose: false }),
     // Non riesce nemmeno a partire.
-    serve(t, { stuck: 'all', archive: false }),
+    serve(t, { stuck: 'all', archive: false, patience }),
     // I file si stanno già portando su un altro disco: fermandosi si perderebbe ciò che si è fatto, e da questo si legge ancora.
     serve(t, { stuck: 'write', job: { kind: 'archive', state: 'running' }, patience: 12 }),
-    serve(t, { stuck: 'write', job: { kind: 'archive', state: 'done' } }),
+    serve(t, { stuck: 'write', job: { kind: 'archive', state: 'done' }, patience }),
   ]);
   for (const [code, said] of [dead, frozen, deadAgain, moved]) {
     assert.equal(code, 74, said);

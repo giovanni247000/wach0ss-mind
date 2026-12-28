@@ -286,7 +286,14 @@ export function klass(/** @type {Page} */ page) {
       }
       page.heading(found.name, { back: ['#/classi', 'Classi'] });
       swap(end, removal(page, found, all, users));
-      if (editor?.bar.count) return undefined; // chi sta modificando non deve perdere ciò che ha scritto
+      // Chi sta modificando non deve perdere ciò che ha scritto, né la riga in cui sta per scrivere.
+      if (editor?.bar.count || document.activeElement?.id.startsWith('sottoclasse-')) return undefined;
+      // E chi sta rispondendo a una domanda non deve perdere la risposta: si ridisegna quando la finestra si chiude.
+      const box = editor && document.querySelector('dialog');
+      if (box) {
+        box.addEventListener('close', () => setTimeout(() => page.signal.aborted || view.redraw()), { once: true });
+        return undefined;
+      }
       editor = editing(page, found, users, view);
       return [editor.element, end, editor.bar.element];
     },

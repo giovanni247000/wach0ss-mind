@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { startNass, type Client, type Nass } from './help.ts';
-import { check, control, fill, key, page, press, read, until, type Element } from './web-dom.ts';
+import { check, control, fill, key, page, pause, press, read, until, type Element } from './web-dom.ts';
 import { byId, calls, expected, go, hides, openWeb, shows, text, toast, writes } from './web-real.ts';
 import { carrying, fileOf, openDesk as openUploads, sendGiven, windowed, type Desk } from './web-uploads-desk.ts';
 import { openDesk } from './web-viewer-desk.ts';
@@ -74,10 +74,29 @@ test('chi amministra divide una classe: aggiunge, rinomina, riordina, elimina', 
 
   // Eliminarne una con dei file si chiede; i file restano nella classe.
   await until('riletta', () => document.body.all('.part-line')[1]?.textContent.includes('1 file'));
-  press('Elimina Fornitori');
-  const question = await windowed('Eliminare la sottoclasse “Fornitori”?');
-  assert.ok(read(question).includes('Quando salvi, 1 file resta nella classe senza sottoclasse.'));
-  press('Elimina', question);
+  // Se intanto arriva una novità, la pagina non cambia sotto a chi sta per scrivere una riga o rispondere a una domanda.
+  const news = async (description: string) => {
+    await anna.ok(200, 'PATCH', `/admin/classes/${id}`, { description });
+    await pause(700);
+  };
+  press('Aggiungi una sottoclasse');
+  await news('Di casa');
+  assert.equal(document.activeElement.id, 'sottoclasse-3');
+  press('Elimina questa sottoclasse');
+  const asked = async () => {
+    press('Elimina Fornitori');
+    const question = await windowed('Eliminare la sottoclasse “Fornitori”?');
+    assert.ok(read(question).includes('Quando salvi, 1 file resta nella classe senza sottoclasse.'));
+    return question;
+  };
+  const refused = await asked();
+  await news('Di tutti');
+  press('Annulla', refused);
+  // Chi rinuncia vede la novità appena la finestra si chiude.
+  await until('la novità', () => control('Descrizione').value === 'Di tutti');
+  const accepted = await asked();
+  await news('Dello studio');
+  press('Elimina', accepted);
   await until('tolta', () => document.body.all('.part-line').length === 2);
   press('Elimina Tasse');
   await until('tolta senza chiedere', () => document.body.all('.part-line').length === 1);
