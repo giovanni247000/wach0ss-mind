@@ -573,9 +573,10 @@ test('due schede che caricano insieme non si tolgono i segni a vicenda', async (
 test('il segnale che ferma una richiesta ha sempre qualcuno che lo ascolta: Safari altrimenti lo butta, e la richiesta non scade più', async (t) => {
   await inside(t);
   const { api } = await load('api');
-  const seen: number[] = [];
-  network.intercept = (_method, _path, { signal }) => void seen.push(getEventListeners(signal!, 'abort').length);
+  const seen: [string, number][] = [];
+  network.intercept = (_method, path, { signal }) => void seen.push([path, getEventListeners(signal!, 'abort').length]);
   await api.get('/bootstrap');
   await api.get('/bootstrap', new AbortController().signal);
-  assert.deepEqual(seen.map((count) => count > 0), [true, true]);
+  // Può passare anche una richiesta della pagina che sta sotto: quante sono non conta, conta che nessuna resti senza.
+  assert.ok(seen.length > 1 && seen.every(([, count]) => count > 0), JSON.stringify(seen));
 });
