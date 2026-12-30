@@ -264,6 +264,8 @@ td.entry-place { display: flex; overflow: hidden; text-overflow: ellipsis; }
 .home-part > header { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-bottom: .75rem; }
 .home-part > header a { font-size: .9375rem; text-decoration: none; }
 .home-part > header a:hover { text-decoration: underline; }
+.home-actions { display: flex; align-items: baseline; gap: .5rem; white-space: nowrap; }
+.home-actions .quiet { margin-block: -.75rem; font-size: .9375rem; }
 .home-note { display: flex; align-items: center; gap: .9rem; padding: .8rem 1rem; border-radius: .9rem; background: color-mix(in srgb, var(--accent) 9%, var(--page)); color: var(--text); text-decoration: none; }
 .home-note > svg { color: var(--accent); }
 .home-note > span { flex: 1; }

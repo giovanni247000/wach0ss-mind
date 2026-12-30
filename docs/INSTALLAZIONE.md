@@ -447,6 +447,9 @@ Spese e sottoclassi ci sono dalla versione 1.2.0. Chi aggiorna non ha ancora cla
 
 Dalla versione 1.3.0 la pagina web ha i suoi temi: ognuno sceglie il proprio dal profilo, alla voce «Aspetto», e vale per quel browser.
 
+Dalla versione 1.4.0, sempre nella pagina web: il lettore si chiude con la × in fondo alla sua barra; nella pagina «File» i recenti si nascondono con «Nascondi» e tornano con «Mostra»; nella
+pagina «Spese» la voce «Tutto» dice quanto si è speso da sempre, anno per anno.
+
 Aggiorna anche Node.js, se l'aveva installato lui: da lì vengono pure le regole dell'ora legale dei vari Paesi, che ogni tanto cambiano. Al resto del computer pensi tu, ogni tanto:
 
 ```bash

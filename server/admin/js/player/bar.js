@@ -1,3 +1,5 @@
+import { iconButton } from '../controls.js';
+import { toast } from '../dialogs.js';
 import { h, nodes } from '../dom.js';
 import { icon } from '../icons.js';
 import { artistLink, titleOf } from '../music/names.js';
@@ -64,10 +66,15 @@ export function bar({ playback, cover, context, open }) {
     });
   }
 
+  const close = iconButton({ icon: 'close', label: 'Chiudi il lettore', class: 'player-close', onclick: () => {
+    queue.show(false);
+    toast('Lettore chiuso', false, { label: 'Annulla', run: playback.close() });
+  } });
+
   return /** @type {HTMLElement[]} */ (nodes([
     h('div', { class: 'player-now' }, art(cover, signal, () => cover.small), opener, about, moreButton(playback, context)),
     h('div', { class: 'player-center' }, transport(playback, signal, () => narrow.matches), scrubber(playback, signal)),
-    h('div', { class: 'player-extras' }, speedButton(playback, signal), timerButton(playback, signal), queue.toggle, volume(playback, signal)),
+    h('div', { class: 'player-extras' }, speedButton(playback, signal), timerButton(playback, signal), queue.toggle, volume(playback, signal), close),
     queue.element, status,
   ]));
 }

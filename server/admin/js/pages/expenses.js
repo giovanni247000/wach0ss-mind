@@ -2,7 +2,7 @@ import { api } from '../api.js';
 import { capital } from '../calendar/words.js';
 import { iconButton, moreButton, searchBox, segmented } from '../controls.js';
 import { h } from '../dom.js';
-import { alone, contributors, monthOf, monthText, openBook, priceOn, today, wholeYear, yearOf } from '../expenses/book.js';
+import { addDays, alone, contributors, firstDay, monthOf, monthText, openBook, priceOn, today, wholeYear, yearOf } from '../expenses/book.js';
 import { saveSheet, sheet } from '../expenses/csv.js';
 import { openExpense, showExpense } from '../expenses/detail.js';
 import { editExpense } from '../expenses/form.js';
@@ -13,16 +13,18 @@ import { counted } from '../format.js';
 import { icon } from '../icons.js';
 import { empty, remote, tile } from '../parts.js';
 
-// Le spese: quanto si è speso in un mese o in un anno, per che cosa e da chi, e gli abbonamenti con ciò che pesano. Le stesse cose dell'app.
+// Le spese: quanto si è speso in un mese, in un anno o da sempre, per che cosa e da chi, e gli abbonamenti con ciò che pesano. Le stesse cose dell'app.
 
 /** @typedef {import('../parts.js').Page} Page */
 /** @typedef {import('../dom.js').Child} Child */
 /** @typedef {import('../expenses/book.js').Expense} Expense */
 /** @typedef {import('../expenses/book.js').Book} Book */
-/** Un mese, un anno o gli abbonamenti. Di `month` ci si ricorda sempre: è quello a cui si torna. @typedef {{ mode: 'month' | 'year' | 'subscriptions', month: number }} View */
+/** Un mese, un anno, tutto o gli abbonamenti. Di `month` ci si ricorda sempre: è quello a cui si torna. @typedef {{ mode: 'month' | 'year' | 'all' | 'subscriptions', month: number }} View */
 
 /** Si leggono tre anni alla volta: di questi il server ha anche quello prima e quello dopo. */
 const [EARLIEST, LATEST] = [1971, 2198];
+/** Il primo mese in cui il server accetta una spesa, e quanti mesi dà al massimo in una volta. */
+const [OLDEST, PIECE] = [1970 * 12, 36];
 /** Quanti risultati dà al massimo una ricerca. */
 const MOST_FOUND = 200;
 const thisMonth = () => monthOf(today());
@@ -33,14 +35,30 @@ export function viewOf(/** @type {string[]} */ params, /** @type {number} */ mon
   if (params.length > 1) return null;
   if (!text) return { mode: 'month', month: thisMonth() };
   if (text === 'abbonamenti') return { mode: 'subscriptions', month };
+  if (text === 'tutto') return { mode: 'all', month };
   const [, year, index] = /^(\d{4})(?:-(0[1-9]|1[0-2]))?$/.exec(text) ?? [];
   if (!year || Number(year) < EARLIEST || Number(year) > LATEST) return null;
   return index ? { mode: 'month', month: Number(year) * 12 + Number(index) - 1 } : { mode: 'year', month: Number(year) * 12 + (month % 12) };
 }
 export const hrefOf = (/** @type {View} */ { mode, month }) =>
-  mode === 'subscriptions' ? '#/spese/abbonamenti' : mode === 'year' ? `#/spese/${yearOf(month)}` : month === thisMonth() ? '#/spese' : `#/spese/${monthText(month)}`;
+  mode === 'subscriptions' ? '#/spese/abbonamenti' : mode === 'all' ? '#/spese/tutto' : mode === 'year' ? `#/spese/${yearOf(month)}` : month === thisMonth() ? '#/spese' : `#/spese/${monthText(month)}`;
 
 const block = (/** @type {string} */ title, /** @type {Child} */ action, /** @type {Child[]} */ ...children) => h('section', { class: 'money-block' }, h('header', {}, h('h2', {}, title), action), ...children);
+
+/** Tutte le spese fino a oggi. Il server le dà a pezzi: ogni abbonamento torna a essere uno solo, con tutti i suoi pagamenti. */
+async function allExpenses(/** @type {AbortSignal} */ signal) {
+  const last = thisMonth();
+  const starts = Array.from({ length: Math.ceil((last - OLDEST + 1) / PIECE) }, (_, i) => OLDEST + i * PIECE);
+  const pieces = await Promise.all(starts.map((first) => api.get(`/expenses?from=${firstDay(first)}&to=${addDays(firstDay(Math.min(first + PIECE, last + 1)), -1)}`, signal)));
+  /** @type {Map<string, Expense>} */
+  const found = new Map();
+  for (const expense of /** @type {Expense[]} */ (pieces.flatMap(({ items }) => items))) {
+    const known = found.get(expense.id);
+    if (known) known.charges.push(...expense.charges);
+    else found.set(expense.id, expense);
+  }
+  return [...found.values()];
+}
 
 export function expenses(/** @type {Page} */ page) {
   const { context, go } = page;
@@ -53,10 +71,13 @@ export function expenses(/** @type {Page} */ page) {
 
   page.layout('wide');
   const yearRead = () => yearOf(view.mode === 'subscriptions' ? thisMonth() : view.month);
+  /** Che cosa si è letto: tutto, o i tre anni intorno a uno. */
+  const scope = () => (view.mode === 'all' ? 'all' : yearRead());
   const table = remote(page, {
     topics: ['expenses'], rows: 8, draw,
     read: async (signal) => {
       if (words) return { found: /** @type {Expense[]} */ ((await api.get(`/expenses?query=${encodeURIComponent(words)}`, signal)).items) };
+      if (view.mode === 'all') return { items: await allExpenses(signal) };
       const year = yearRead();
       return { items: /** @type {Expense[]} */ ((await api.get(`/expenses?from=${year - 1}-01-01&to=${year + 1}-12-31`, signal)).items) };
     },
@@ -64,7 +85,7 @@ export function expenses(/** @type {Page} */ page) {
   const refresh = () => void table.load();
 
   const modes = segmented({
-    label: 'Che cosa vedere', value: view.mode, options: [{ value: 'month', label: 'Mese' }, { value: 'year', label: 'Anno' }, { value: 'subscriptions', label: 'Abbonamenti' }],
+    label: 'Che cosa vedere', value: view.mode, options: [{ value: 'month', label: 'Mese' }, { value: 'year', label: 'Anno' }, { value: 'all', label: 'Tutto' }, { value: 'subscriptions', label: 'Abbonamenti' }],
     // Dall'anno in corso si torna al mese in corso, non a uno che deve ancora arrivare.
     onpick: (mode) => go(hrefOf({ mode: /** @type {View['mode']} */ (mode), month: mode === 'month' && view.mode === 'year' && yearOf(view.month) === yearOf(thisMonth()) ? thisMonth() : view.month })),
   });
@@ -82,7 +103,7 @@ export function expenses(/** @type {Page} */ page) {
       canAdd && h('button', { type: 'button', class: 'primary', id: 'nuova-spesa', onclick: () => void add(false) }, 'Nuova spesa'),
       canAdd && h('button', { type: 'button', id: 'nuovo-abbonamento', onclick: () => void add(true) }, 'Nuovo abbonamento'),
       all.length > 0 && moreButton(() => [
-        { label: `Esporta ${view.mode === 'month' ? monthTitle(view.month).toLocaleLowerCase('it') : `il ${yearRead()}`} per Excel o Numbers`, icon: 'download', run: exportSheet },
+        { label: `Esporta ${view.mode === 'month' ? monthTitle(view.month).toLocaleLowerCase('it') : view.mode === 'all' ? 'tutto' : `il ${yearRead()}`} per Excel o Numbers`, icon: 'download', run: exportSheet },
         me.role === 'admin' && { label: 'Classi delle spese, e chi le vede', icon: 'classes', href: '#/classi' },
       ]),
     ] });
@@ -102,6 +123,8 @@ export function expenses(/** @type {Page} */ page) {
 
   function exportSheet() {
     if (!shownBook) return;
+    const { history, now } = shownBook;
+    if (view.mode === 'all') return saveSheet('Spese', sheet(shownBook.entries(history, classId).filter(({ date }) => date <= now), context));
     const span = view.mode === 'month' ? alone(view.month) : wholeYear(yearRead() * 12);
     saveSheet(`Spese ${view.mode === 'month' ? monthTitle(view.month).toLocaleLowerCase('it') : yearRead()}`, sheet(shownBook.entries(span, classId), context));
   }
@@ -145,7 +168,8 @@ export function expenses(/** @type {Page} */ page) {
     const book = openBook(items, today());
     shownBook = book;
     const wanted = context.prefs.get('expenses.currency', '');
-    return view.mode === 'subscriptions' ? subscriptions(book) : period(book, book.currencies.includes(wanted) ? wanted : book.currencies[0] ?? (wanted || LOCAL_CURRENCY));
+    if (view.mode === 'subscriptions') return subscriptions(book);
+    return (view.mode === 'all' ? everything : period)(book, book.currencies.includes(wanted) ? wanted : book.currencies[0] ?? (wanted || LOCAL_CURRENCY));
   }
 
   const results = (/** @type {Expense[]} */ found) => (!found.length ? empty(`Nessuna spesa con “${words}” nel titolo o nelle note.`)
@@ -159,8 +183,6 @@ export function expenses(/** @type {Page} */ page) {
     const shown = { span, currency, classId };
     const total = book.total(span, currency, classId);
     const trend = change(book, shown);
-    // Ogni valuta fa conto a sé: si tocca per passare a un'altra.
-    const others = book.currencies.filter((one) => one !== currency).map((one) => ({ one, amount: book.total(span, one, classId).all })).filter(({ amount }) => amount);
     const step = (/** @type {-1 | 1} */ by) => {
       const month = view.month + by * (isYear ? 12 : 1);
       return iconButton({
@@ -168,8 +190,6 @@ export function expenses(/** @type {Page} */ page) {
         disabled: yearOf(month) < EARLIEST || yearOf(month) > LATEST, onclick: () => go(hrefOf({ mode: view.mode, month })),
       });
     };
-    const shares = book.shares(span, currency);
-    const whole = shares.reduce((sum, { amount }) => sum + amount, 0);
 
     return h('div', { class: 'money' },
       h('div', { class: 'money-summary' },
@@ -178,21 +198,53 @@ export function expenses(/** @type {Page} */ page) {
           h('p', { class: 'money-total' }, money(isRunning ? total.paid : total.all, currency)),
           h('p', { class: 'hint' }, caption(book, shown, classOf(classId)?.name)),
           trend && h('p', { class: 'trend', 'data-trend': trend.trend }, icon({ same: 'minus', more: 'up', less: 'down' }[trend.trend]), trend.text),
-          others.length > 0 && h('div', { class: 'money-others' }, others.map(({ one, amount }) => h('button', { type: 'button', id: `valuta-${one}`, title: `Mostra i conti in ${one}`, onclick: () => {
-            context.prefs.set('expenses.currency', one);
-            table.redraw();
-          } }, `+ ${money(amount, one)}`))),
+          otherCurrencies(book, currency, (one) => book.total(span, one, classId).all),
           chart(book, currency, isYear ? span[1] : null)),
-        (shares.length > 1 || !!classId) && block('Per classe', !!classId && h('button', { type: 'button', class: 'quiet', id: 'tutte-le-classi', onclick: () => pick(classId) }, 'Tutte'),
-          h('ul', { class: 'money-shares' }, shares.map(({ key, amount }) => {
-            const klass = classOf(key);
-            return klass && shareLine({
-              mark: tile(klass), name: klass.name, amount, total: whole, currency, color: klass.color,
-              onclick: () => pick(key), id: `peso-${key}`, 'aria-pressed': String(classId === key), 'data-dim': !!classId && classId !== key, title: `Mostra solo ${klass.name}`,
-            });
-          }))),
+        byClass(book, span, currency),
         people('Per persona', book.parts(span, currency, classId), currency)),
       h('div', { class: 'money-list' }, isYear ? months(book, currency, span[1]) : movements(book, span)));
+  }
+
+  /** Ogni valuta fa conto a sé: si tocca per passare a un'altra. */
+  function otherCurrencies(/** @type {Book} */ book, /** @type {string} */ currency, /** @type {(one: string) => number} */ amountOf) {
+    const others = book.currencies.filter((one) => one !== currency).map((one) => ({ one, amount: amountOf(one) })).filter(({ amount }) => amount);
+    return others.length > 0 && h('div', { class: 'money-others' }, others.map(({ one, amount }) => h('button', { type: 'button', id: `valuta-${one}`, title: `Mostra i conti in ${one}`, onclick: () => {
+      context.prefs.set('expenses.currency', one);
+      table.redraw();
+    } }, `+ ${money(amount, one)}`)));
+  }
+
+  /** Quanto è andato in ogni classe: si tocca per vederne una sola. */
+  function byClass(/** @type {Book} */ book, /** @type {import('../expenses/book.js').Span} */ span, /** @type {string} */ currency) {
+    const shares = book.shares(span, currency);
+    const whole = shares.reduce((sum, { amount }) => sum + amount, 0);
+    return (shares.length > 1 || !!classId) && block('Per classe', !!classId && h('button', { type: 'button', class: 'quiet', id: 'tutte-le-classi', onclick: () => pick(classId) }, 'Tutte'),
+      h('ul', { class: 'money-shares' }, shares.map(({ key, amount }) => {
+        const klass = classOf(key);
+        return klass && shareLine({
+          mark: tile(klass), name: klass.name, amount, total: whole, currency, color: klass.color,
+          onclick: () => pick(key), id: `peso-${key}`, 'aria-pressed': String(classId === key), 'data-dim': !!classId && classId !== key, title: `Mostra solo ${klass.name}`,
+        });
+      })));
+  }
+
+  /** Tutto ciò che si è speso, dalla prima spesa a oggi, e quanto in ogni anno. */
+  function everything(/** @type {Book} */ book, /** @type {string} */ currency) {
+    const { history: span } = book;
+    const [start, years, klass] = [book.start(currency, classId), book.years(currency, classId), classOf(classId)];
+    const place = klass ? ` per ${klass.name}` : '';
+    return h('div', { class: 'money' },
+      h('div', { class: 'money-summary' },
+        h('section', { class: 'money-card' },
+          h('p', { class: 'money-total' }, money(book.total(span, currency, classId).paid, currency)),
+          h('p', { class: 'hint' }, start ? `Spesi in tutto${place}, da ${monthTitle(monthOf(start)).toLocaleLowerCase('it')}` : `Ancora nessuna spesa${place}`),
+          otherCurrencies(book, currency, (one) => book.total(span, one, classId).paid)),
+        byClass(book, span, currency),
+        people('Per persona', book.parts(span, currency, classId), currency)),
+      h('div', { class: 'money-list' }, years.length > 0 && block('Anno per anno', null, h('ul', { class: 'money-rows' }, years.map(({ year, amount }) =>
+        h('li', {}, h('a', { class: 'money-row', id: `anno-${year}`, href: hrefOf({ mode: 'year', month: year * 12 }) },
+          h('span', { class: 'row-text' }, h('span', { class: 'row-name' }, String(year), year === yearOf(thisMonth()) && h('span', { class: 'hint' }, ' finora'))),
+          h('span', { class: 'amount' }, money(amount, currency)), icon('right'))))))));
   }
 
   /** Dodici mesi, uno per colonna: si tocca per aprirne uno. Di un anno intero (`end`) nessuno è scelto, e sbiadisce ciò che deve ancora arrivare. */
@@ -265,7 +317,7 @@ export function expenses(/** @type {Page} */ page) {
   function arrive(/** @type {string[]} */ params, /** @type {URLSearchParams} */ query) {
     const next = viewOf(params, view.month);
     if (!next) return go('#/spese', { replace: true });
-    const before = yearRead();
+    const before = scope();
     view = next;
     for (const input of modes.querySelectorAll('input')) input.checked = input.value === view.mode;
     if (words) {
@@ -274,7 +326,7 @@ export function expenses(/** @type {Page} */ page) {
       input.value = '';
       input.dispatchEvent(new Event('input'));
       table.restart();
-    } else if (yearRead() === before) table.redraw();
+    } else if (scope() === before) table.redraw();
     else table.restart();
     open(query);
   }

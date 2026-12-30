@@ -56,6 +56,15 @@ test('i conti di un mese e di un anno: pagato e previsto, per classe, per person
   assert.equal(caption(book, shown(alone(december[0] - 1), { classId: 'auto' }), 'Auto'), 'Spesi in tutto per Auto');
 
   assert.deepEqual(book.bars(december[0], 'EUR').map(({ amount }: { amount: number }) => amount), [0, 0, 12000, 0, 0, 0, 0, 0, 0, 3000, 8000, 13000]);
+  // Da sempre: gli anni fanno il totale, e ciò che deve ancora arrivare non conta.
+  const old = openBook([
+    made({ id: 'f', class_id: 'auto', charges: on(90000, '2019-05-04') }), made({ id: 'g', charges: on(500, '2027-02-01') }),
+    made({ id: 'h', repeat: { unit: 'year', every: 1 }, next_on: '2026-12-31', charges: on(1000, '2024-12-31', '2025-12-31', '2026-12-31') }),
+  ], '2026-12-28');
+  assert.deepEqual([old.start('EUR'), old.start('EUR', 'casa'), old.start('CHF')], ['2019-05-04', '2024-12-31', undefined]);
+  assert.deepEqual(old.years('EUR'), [{ year: 2025, amount: 1000 }, { year: 2024, amount: 1000 }, { year: 2019, amount: 90000 }]);
+  assert.deepEqual([old.total(old.history, 'EUR').paid, old.years('EUR', 'auto'), openBook([], '2026-12-28').years('EUR')], [92000, [{ year: 2019, amount: 90000 }], []]);
+
   assert.deepEqual([said(book.weights()), said(book.monthlyParts('EUR')), book.currencies], ['EUR 48000', 'lei 2000, io 1500, former 500', ['EUR', 'CHF']]);
   const van = openBook([made({ amount: 541000, repeat: { unit: 'year', every: 1 }, next_on: '2027-01-05', people: ['io', 'lei'] })], '2026-12-28');
   assert.equal(said(van.monthlyParts('EUR')), 'io 22542, lei 22541', 'insieme fanno i 450,83 al mese del totale');
@@ -139,6 +148,33 @@ test('una spesa: si segna, si dice chi ha contribuito, si ritrova nei totali, si
   const lines = sheet(items.map((expense: any) => ({ expense, ...expense.charges[0] })).concat([{ expense: { ...items[0], title: '=1+1; "x"' }, date: '2026-12-01', amount: 5 }]), context).split('\r\n');
   assert.match(lines[0], /^\ufeffData;Che cosa;Classe;Si ripete;Importo;Valuta;Chi ha contribuito;Di;Note$/);
   assert.match(lines[1], /^2026-12-01;"'=1\+1; ""x""";Casa;Una volta;0,05;EUR;/);
+});
+
+test('tutto: quanto si è speso da sempre, anno per anno, e un abbonamento lungo non si conta due volte', async (t) => {
+  const { nass, anna, marco, car, add } = await home(t);
+  await add(marco, 'Frigorifero', 90000, '2019-05-04');
+  await add(anna, 'Gomme', 40000, '2026-11-20', { class_id: car });
+  await add(anna, 'Vignetta', 4000, '2026-12-01', { currency: 'CHF' });
+  // I suoi pagamenti arrivano dal server in pezzi diversi, e quello di quest'anno è tra tre giorni.
+  await add(marco, 'Assicurazione', 10000, '2016-12-31', { repeat: { unit: 'year', every: 1 } });
+  await openWeb(t, nass, anna, '#/spese');
+  await shows('1 movimento');
+  await go('#/spese/tutto');
+  await shows('Anno per anno');
+  assert.match(flat(text()), /2300,00 €\nSpesi in tutto, da dicembre 2016\n[^]*\+ 40,00 CHF/);
+  assert.match(flat(text()), /Anno per anno\n2026 finora[^]*400,00 €\n2025[^]*100,00 €[^]*2019[^]*1000,00 €[^]*2016[^]*100,00 €/);
+  assert.equal(page.document.querySelector('input[value=all]')!.checked, true);
+  check();
+  byId(`peso-${car}`).click();
+  assert.match(flat(text()), /400,00 €\nSpesi in tutto per Auto, da novembre 2026/);
+  press('Tutte');
+  // Ciò che si segna adesso si aggiunge da sé, e da un anno si va ai suoi mesi.
+  await add(marco, 'Pane', 500, '2026-12-28');
+  await until('il pane', () => flat(text()).includes('2305,00 €'));
+  byId('anno-2019').click();
+  await until('il 2019', () => page.location.hash === '#/spese/2019' && flat(text()).includes('1000,00 €\nSpesi in tutto'));
+  await go('#/spese/tutto');
+  await until('di nuovo tutto', () => flat(text()).includes('2305,00 €'));
 });
 
 test('un abbonamento: aumenta di prezzo da un certo giorno, si conclude, e l\'avviso è di ognuno', async (t) => {

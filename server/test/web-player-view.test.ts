@@ -203,6 +203,32 @@ test('dal lettore grande all\'artista e all\'album: si chiude; e si chiude da s�
   assert.equal(stage(), null, 'senza un brano non c\'è niente da aprire');
 });
 
+test('il lettore si chiude dalla barra, e chi ci ripensa lo ritrova dov\'era, in pausa', async (t) => {
+  const { desk: one, play, tracks } = await desk(t, ['Alba', 'Bruma', 'Cenere']);
+  await play(1);
+  one.card.at(42);
+  await tap('Mostra la coda', one.bar);
+  const close = () => tap('Chiudi il lettore', one.bar);
+  control('Chiudi il lettore', one.bar).focus();
+  await close();
+  assert.deepEqual([one.bar.hidden, one.player.current, one.player.playing, document.activeElement.tagName], [true, null, false, 'H1']);
+  assert.ok(document.getElementById('messaggi')!.textContent.includes('Lettore chiuso'));
+  await tap('Annulla');
+  assert.deepEqual([one.bar.hidden, one.player.current.id, one.player.playing], [false, tracks[1].id, false], 'non riparte da solo');
+  assert.equal(queue(one).hidden, true);
+  check();
+  await tap('Riproduci', one.bar);
+  await hears(one, 'Bruma.mp3');
+  assert.equal(one.card.on.currentTime, 42);
+  await tap('Mostra la coda', one.bar);
+  assert.deepEqual(one.upcoming(), ['Cenere']);
+  // Se intanto si è scelto altro, la coda di prima non torna.
+  await close();
+  await play(0);
+  await tap('Annulla');
+  assert.equal(one.player.current.id, tracks[0].id);
+});
+
 test('le copertine: la piccola nella barra, la grande solo nel lettore aperto, mai quella del brano prima', async (t) => {
   const { desk: one, tracks, play, nass } = await desk(t, ['Alba', 'Bruma', 'Cenere']);
   nass.ctx.db.run('UPDATE files SET has_thumbnail = 1 WHERE name <> ?', 'Bruma.mp3');

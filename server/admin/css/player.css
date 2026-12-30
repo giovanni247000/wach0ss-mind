@@ -150,13 +150,13 @@ body:has(.player:not([hidden])):has(.stage) #messaggi { inset: .75rem 4rem auto;
 /* Una registrazione lunga mostra anche la velocità: in una finestra stretta quanto manca al timer spingerebbe fuori il volume. Resta nell'etichetta del pulsante e nel lettore grande. */
 @media (max-width: 72rem) { .player .player-text:not([hidden]) + .player-timer:has(~ .volume) .player-left { display: none; } }
 @media (max-width: 56rem) {
-  .player { position: fixed; inset: auto 0 3.6rem; z-index: 6; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; height: 4rem; padding: 0 .5rem 0 1rem; border-top: 1px solid var(--line); background: var(--page); }
-  .player-extras, .player-now .player-more, .player :is(.scrub-past, .scrub-left), .player .queue, .player :is(.transport-mode, .transport-previous, .transport-skip) { display: none; }
+  .player { position: fixed; inset: auto 0 3.6rem; z-index: 6; grid-template-columns: minmax(0, 1fr) auto auto; gap: .5rem; height: 4rem; padding: 0 .5rem 0 1rem; border-top: 1px solid var(--line); background: var(--page); }
+  .player-extras > :not(.player-close), .player-now .player-more, .player :is(.scrub-past, .scrub-left), .player .queue, .player :is(.transport-mode, .transport-previous, .transport-skip) { display: none; }
   .player-now { position: static; grid-template-columns: auto minmax(0, 1fr); }
   .player-now .art { width: 2.75rem; }
   .player-about a { pointer-events: none; }
   .player-center { position: static; }
-  .player .transport { position: relative; z-index: 1; }
+  .player :is(.transport, .player-extras) { position: relative; z-index: 1; }
   .player .transport-play { background: none; color: var(--text); }
   .player .transport-play:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
   .player .scrub { position: absolute; inset: -1px 0 auto; display: block; pointer-events: none; }

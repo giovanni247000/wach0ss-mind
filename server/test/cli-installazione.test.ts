@@ -30,7 +30,7 @@ async function answers(pi: Linux): Promise<{ version: string; server_id: string;
 // indietro quella buona andrebbe persa.
 test('chi cambia il database cambia anche la versione', () => {
   const { version } = JSON.parse(readFileSync(join(import.meta.dirname, '../package.json'), 'utf8'));
-  const schemas: Record<string, number> = { '1.0.0': 2, '1.1.0': 2, '1.2.0': 4, '1.3.0': 4 };
+  const schemas: Record<string, number> = { '1.0.0': 2, '1.1.0': 2, '1.2.0': 4, '1.3.0': 4, '1.4.0': 4 };
   assert.equal(schemas[version], SCHEMA_VERSION, 'alza la versione in package.json, e aggiungila qui');
 });
 

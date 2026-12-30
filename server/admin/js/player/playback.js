@@ -278,6 +278,21 @@ export class Playback {
   }
 
   /** Riprende ciò che si ascoltava prima di ricaricare la pagina, in pausa: al server non si chiede nulla finché non si preme «Riproduci». */
+  /** «Chiudi il lettore»: si ferma e si svuota, anche per la prossima volta. @returns {() => void} come ripensarci: torna tutto com'era, in pausa */
+  close() {
+    const { origin, position } = this;
+    const { saved, current } = this.queue;
+    this.stop();
+    return () => {
+      // Se nel frattempo si è scelto altro, la coda di prima non torna.
+      if (this.queue.entries.length) return;
+      this.queue.restore(saved, current?.id ?? null);
+      this.origin = origin;
+      this.#hold(position);
+      this.#memory.listChanged();
+      this.#memory.pointChanged();
+    };
+  }
   async restore() {
     this.#isRestoring = true;
     const saved = await this.#memory.load();

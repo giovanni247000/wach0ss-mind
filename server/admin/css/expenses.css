@@ -2,6 +2,8 @@
 .amount { flex: none; font-variant-numeric: tabular-nums; font-weight: 550; white-space: nowrap; }
 .money-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.25rem; margin-bottom: 1.75rem; }
 .money-tools .search { flex: 0 1 20rem; }
+/* Quattro voci: su un telefono stretto si avvicinano, così ci stanno tutte. */
+.money-tools .segmented span { padding: 0 min(.85rem, 2.4vw); }
 .money { display: grid; grid-template-columns: minmax(18rem, 24rem) minmax(0, 1fr); align-items: start; gap: 2.25rem 3rem; }
 .money-summary, .money-list { display: grid; gap: 2.25rem; min-width: 0; }
 .money-block { min-width: 0; max-width: 64rem; }

@@ -22,6 +22,8 @@ import { UNPLACED } from './words.js';
 /** Quanti file della radice si vedono qui, e quanti di quelli recenti. */
 const FIRST = 6;
 const LATELY = 20;
+/** Se i recenti si vedono: chi sta accanto può leggere anche lì. */
+const SHOWS_RECENT = 'files.recent';
 /** Oltre tante classi i riquadri lasciano il posto a etichette. */
 const FEW_CLASSES = 8;
 
@@ -102,7 +104,9 @@ export function openHome(desk, room) {
     const problem = !isReady && (error ?? own.reader.error);
     const how = { scroller: room.scroller(), follow: desk.isActing };
     own.entries.draw([{ folders: first, items: own.reader.items.slice(0, FIRST) }], own.style, how);
-    lately.entries.draw([{ items: lately.reader.items }], lately.style, how);
+    const showsRecent = context.prefs.get(SHOWS_RECENT, true);
+    // Nascosti non ci si arriva nemmeno con le frecce.
+    lately.entries.draw([{ items: showsRecent ? lately.reader.items : [] }], lately.style, how);
 
     const waiting = summary?.unclassified ?? 0;
     say(note, waiting, () => waiting > 0 && h('a', { href: hrefOf({ place: 'unclassified' }), class: 'home-note' }, icon('tag'), h('span', {}, h('strong', {}, `${counted(waiting, 'file', 'file')} da classificare`),
@@ -124,7 +128,12 @@ export function openHome(desk, room) {
       say(folders, ['cartelle', first.length > 0, own.reader.hasMore], () => part('Le mie cartelle', link(hrefOf({ place: 'folder' }), own.reader.hasMore ? 'Mostra tutti i file' : 'Apri'), h('div', { class: 'home-first' },
         loose, !first.length && textButton({ icon: 'folder-plus', label: 'Nuova cartella', id: 'prima-cartella', onclick: () => void actions.newFolder(null) }), own.entries.element)));
     }
-    say(news, lately.reader.items.length > 0, () => lately.reader.items.length > 0 && part(RECENT, link(hrefOf({ place: 'recent' }), 'Mostra tutti'), h('div', { class: 'home-strip' }, lately.entries.element)));
+    say(news, [lately.reader.items.length > 0, showsRecent], () => lately.reader.items.length > 0 && part(RECENT, h('span', { class: 'home-actions' },
+      h('button', { type: 'button', class: 'quiet', id: 'recenti-si-no', 'aria-expanded': String(showsRecent), onclick: () => {
+        context.prefs.set(SHOWS_RECENT, !showsRecent);
+        draw();
+      } }, showsRecent ? 'Nascondi' : 'Mostra'),
+      showsRecent && link(hrefOf({ place: 'recent' }), 'Mostra tutti')), showsRecent && h('div', { class: 'home-strip' }, lately.entries.element)));
     say(below, [library.hasTrash, summary?.trash], () => library.hasTrash
       && link(hrefOf({ place: 'trash' }), icon('trash'), h('span', { class: 'class-name' }, TRASH), !!summary?.trash && h('span', { class: 'class-count' }, number(summary.trash))));
     paint();

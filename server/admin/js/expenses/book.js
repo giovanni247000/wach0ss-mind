@@ -61,6 +61,9 @@ export function openBook(/** @type {Expense[]} */ expenses, /** @type {string} *
   /** Ciò che si divide per classe e per persona: quanto si è già pagato, così le parti fanno il totale che si legge. Solo di un periodo che deve ancora cominciare, il previsto. */
   const shown = (/** @type {Span} */ span, /** @type {string} */ currency, classId = '') => own(span, currency, classId).filter(({ date }) => span[0] > current || date <= now);
 
+  /** Dal mese della prima spesa a quello di oggi. @type {Span} */
+  const history = [Math.min(current, ...months.keys()), current];
+
   const subscriptions = (classId = '') => expenses.filter(({ repeat, class_id }) => repeat && (!classId || class_id === classId));
   /** Quelli in corso, dal primo che si rinnova. */
   const active = (classId = '') => subscriptions(classId).filter(({ next_on }) => next_on).sort((a, b) => order(a.next_on ?? '', b.next_on ?? '') || order(a.title, b.title) || order(a.id, b.id));
@@ -71,7 +74,12 @@ export function openBook(/** @type {Expense[]} */ expenses, /** @type {string} *
     ranked(Map.groupBy(all, ({ who }) => who)).sort((a, b) => ['former', 'unknown'].indexOf(a.key) - ['former', 'unknown'].indexOf(b.key));
 
   return {
-    now, entries, active,
+    now, entries, active, history,
+    /** Il giorno della prima spesa. */
+    start: (/** @type {string} */ currency, classId = '') => shown(history, currency, classId).at(-1)?.date,
+    /** Quanto si è speso in ogni anno, dal più recente, fino a oggi: insieme fanno il totale. */
+    years: (/** @type {string} */ currency, classId = '') =>
+      [...Map.groupBy(shown(history, currency, classId), ({ date }) => Number(date.slice(0, 4)))].map(([year, some]) => ({ year, amount: sum(some) })),
     /** `paid` fino a oggi compreso; `due` deve ancora arrivare. */
     total(/** @type {Span} */ span, /** @type {string} */ currency, classId = '') {
       const some = own(span, currency, classId);

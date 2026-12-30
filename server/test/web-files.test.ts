@@ -98,6 +98,32 @@ test('la schermata iniziale cambia da sola, e con le frecce si gira tutta', asyn
   verify();
 });
 
+test('i recenti si nascondono, il computer se lo ricorda, e si rimettono da lì', async (t) => {
+  const { nass, marco, work } = await studio(t);
+  await folder(marco, 'Casa');
+  nass.file(marco.id, 'Nota.txt', [work]);
+  await openFiles(t, nass, marco);
+  assert.deepEqual(names(), ['Casa/', 'Nota.txt']);
+  const toggle = () => byId('recenti-si-no');
+  const said = () => [read(toggle()).trim(), toggle().getAttribute('aria-expanded'), text().includes('Mostra tutti')];
+  assert.deepEqual(said(), ['Nascondi', 'true', true]);
+  toggle().focus();
+  toggle().click();
+  assert.deepEqual([names(), said(), document.activeElement === toggle()], [['Casa/'], ['Mostra', 'false', false], true], 'chi usa la tastiera resta sul pulsante');
+  verify();
+  // Con le frecce non si finisce su ciò che non si vede, e l'elenco intero è sempre accanto.
+  link('Casa').focus();
+  document.activeElement.fire('keydown', { key: 'End' });
+  assert.equal(focused(), 'Casa');
+  await visit('#/file/recenti');
+  assert.deepEqual(names(), ['Nota.txt']);
+  await visit('#/file');
+  assert.deepEqual([names(), said()], [['Casa/'], ['Mostra', 'false', false]]);
+  toggle().click();
+  assert.deepEqual([names(), said()], [['Casa/', 'Nota.txt'], ['Nascondi', 'true', true]]);
+  verify();
+});
+
 test('il riquadro accanto al menu: tutto l\'archivio a un clic, con quanti file ci sono', async (t) => {
   const { nass, marco, work, own } = await studio(t);
   const home = await folder(marco, 'Casa');
