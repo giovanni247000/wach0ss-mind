@@ -40,6 +40,12 @@ Per aggiornare, dalla stessa cartella:
 git -C wach0ss-mind pull && sudo bash wach0ss-mind/install.sh
 ```
 
+Se la versione nuova non va, con questo torni a quella di prima:
+
+```bash
+sudo /opt/nass/precedente/deploy/install.sh
+```
+
 Per eliminarlo con tutti i file, senza lasciare tracce. Prima dice che cosa sta per togliere, e va avanti solo se scrivi ELIMINA:
 
 ```bash
@@ -126,7 +132,8 @@ git clone https://github.com/giovanni247000/wach0ss-mind.git && sudo bash wach0s
 ```
 
 It says what it is about to do, asks for your confirmation and, at the end, shows a QR code to scan with the app, and the address to open in a browser. External disks, for files or backups,
-are set up later from the web page. To remove it with all its files, leaving nothing behind: `git -C wach0ss-mind pull && sudo bash wach0ss-mind/elimina.sh`.
+are set up later from the web page. To update it, from the same folder: `git -C wach0ss-mind pull && sudo bash wach0ss-mind/install.sh`.
+To remove it with all its files, leaving nothing behind: `git -C wach0ss-mind pull && sudo bash wach0ss-mind/elimina.sh`.
 
 [Support](https://giovanni247000.github.io/wach0ss-mind/assistenza.html) · [Privacy policy](https://giovanni247000.github.io/wach0ss-mind/privacy-en.html) ·
 © 2026 Giovanni Rocco, all rights reserved: free to install and use, not to redistribute. See [LICENSE](LICENSE).
