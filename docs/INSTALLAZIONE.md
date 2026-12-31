@@ -277,6 +277,31 @@ location / {
 }
 ```
 
+## Avvisi e notifiche
+
+Chi amministra può scrivere un avviso a tutti o a chi sceglie, dalla pagina «Avvisi» nel browser o dall'app, in Altro › Amministrazione › Avvisi. Arriva come notifica sugli iPhone, normale o
+urgente, e resta tra gli avvisi di ognuno; chi l'ha scritto vede chi l'ha letto. Un avviso urgente si fa sentire anche mentre l'iPhone è in una Full immersion, per esempio Non disturbare,
+se chi lo riceve non l'ha vietato a Mind. Con la suoneria spenta non suona.
+
+Ognuno può anche farsi dire quando qualcuno carica un file, e chi è stato: l'interruttore è in Altro › Avvisi, e nel browser nel proprio profilo. Se ne parla solo a chi quel file lo può vedere,
+e di molti caricati insieme arriva una notifica sola.
+
+Serve l'app per iPhone dalla versione 1.4. **Senza fare altro** le notifiche arrivano quando l'iPhone si collega al server: subito se Mind è aperta, altrimenti quando iOS la lascia lavorare,
+anche dopo qualche ora.
+
+### Farle arrivare sempre subito
+
+A un'app chiusa può scrivere solo Apple, e lo fa solo per chi pubblica l'app su App Store: serve una sua chiave. Chi usa l'app di un altro non la può avere, e resta con ciò che è scritto qui sopra.
+
+1. Entra su [developer.apple.com/account](https://developer.apple.com/account) con l'account che pubblica l'app. In «Certificates, Identifiers & Profiles» apri «Keys» e premi il +.
+2. Scrivi un nome, per esempio `Mind avvisi`, spunta «Apple Push Notifications service (APNs)» e premi «Configure»: scegli «Sandbox & Production» e «Team Scoped (All Topics)».
+3. Conferma con «Continue» e «Register», poi «Download». Il file, `AuthKey_….p8`, si scarica una volta sola: conservalo, e non darlo a nessuno.
+4. Nella pagina web del server apri «Avvisi», e in fondo, sotto «Consegna immediata», scegli il file. Il Key ID si scrive da solo.
+5. Apri Mind sull'iPhone. Nella stessa pagina ora si legge «Attiva».
+
+Il server deve poter uscire su Internet, verso `api.push.apple.com`, porta 443. Con la chiave il testo degli avvisi, e il nome dei file caricati per chi vuole saperlo, passano dal servizio di
+notifica di Apple. Per smettere c'è «Togli la chiave», nella stessa pagina: gli avvisi continuano ad arrivare come prima. La chiave resta nel database del server, e quindi anche nelle sue copie.
+
 ## Copie di sicurezza
 
 Ogni notte il server mette da parte una copia del suo database, e tiene le ultime 14. Serve se il database si rovina, non se si rompe il disco: per quello ci vuole un secondo disco.
@@ -449,6 +474,9 @@ Dalla versione 1.3.0 la pagina web ha i suoi temi: ognuno sceglie il proprio dal
 
 Dalla versione 1.4.0, sempre nella pagina web: il lettore si chiude con la × in fondo alla sua barra; nella pagina «File» i recenti si nascondono con «Nascondi» e tornano con «Mostra»; nella
 pagina «Spese» la voce «Tutto» dice quanto si è speso da sempre, anno per anno.
+
+Dalla versione 1.5.0 chi amministra può mandare avvisi agli iPhone delle persone, e ognuno può farsi dire quando qualcuno carica un file: come funziona è scritto in
+[Avvisi e notifiche](#avvisi-e-notifiche). Chi aggiorna non riceve nulla di nuovo finché qualcuno non scrive un avviso, o finché non accende l'interruttore.
 
 Aggiorna anche Node.js, se l'aveva installato lui: da lì vengono pure le regole dell'ora legale dei vari Paesi, che ogni tanto cambiano. Al resto del computer pensi tu, ogni tanto:
 

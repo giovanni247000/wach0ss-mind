@@ -50,7 +50,7 @@ import { initials } from './people.js';
  * - `onspace`: `me.used_bytes` è cambiato; `onrights` allora non chiama nessuno
  * - `signOut`: chiede, se c'è qualcosa da perdere, ed esce; `leave`: sul server la sessione non c'è più, si torna all'accesso con questo messaggio
  * @typedef {{
- *   me: User & { session_id: string, can: import('./people.js').Can, quota_bytes: number | null, used_bytes: number }, server: Server, users: User[], classes: Class[], expenseClasses: Class[],
+ *   me: User & { session_id: string, can: import('./people.js').Can, quota_bytes: number | null, used_bytes: number, notifications: { uploads: boolean, push: boolean } }, server: Server, users: User[], classes: Class[], expenseClasses: Class[],
  *   invites: Map<string, import('./people.js').Invite>, refresh: () => Promise<void>, onrights: (work: () => void, signal: AbortSignal) => void, onspace: (work: () => void, signal: AbortSignal) => void,
  *   live: import('./live.js').Live, signal: AbortSignal, prefs: import('./keep.js').Preferences, mark: (section: string, count: number) => void,
  *   uploads: import('./uploads.js').Uploads, player: import('./player.js').Player, signOut: () => Promise<void>, leave: (message: string) => void,

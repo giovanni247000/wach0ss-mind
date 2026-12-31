@@ -114,7 +114,8 @@ export function eraseServer(ctx: Ctx): void {
   db.run("DELETE FROM settings WHERE key <> 'server_id'");
   const code = newSetupCode(ctx);
   db.afterCommit(() => {
-    for (const key of ['server_name', 'remote_address', 'trash_days', 'allow_unclassified'] as const) ctx.settings.fresh(key);
+    for (const key of ['server_name', 'remote_address', 'trash_days', 'allow_unclassified', 'push_key'] as const) ctx.settings.fresh(key);
+    ctx.push.forget();
     ctx.log.warn(`L'archivio è stato cancellato. Per configurare di nuovo il server usa il codice ${code}`);
     eraseDisk(ctx);
   });

@@ -37,7 +37,12 @@
         <li><strong>For security</strong>: when and from which IP address each device connects, and a log of who did what, including failed sign-ins. Only the administrator can read the log, and it does not give the names of private items.</li>
         <li><strong>If you report something</strong>: what it is, the reason and the note you write, with your name. They go into the log. The note is erased if you delete your account.</li>
       </ul>
-      <p>The connection to the server is always encrypted. The server sends nothing to other services.</p>
+      <p>The connection to the server is always encrypted. The server sends nothing to other services, with one exception that its administrator decides: instant notifications.</p>
+
+      <h2>Notifications</h2>
+      <p>The administrator can write you a notice and, if you turn it on, you can be told when somebody uploads a file. Normally the app gets them from your server, and nobody else sees them.</p>
+      <p>Whoever publishes the app, however, can connect their own server to Apple's notification service, so that they arrive at once even when the app is closed. Only then do they pass through Apple, which delivers them to your iPhone: the text of the notice, who uploaded the files and their names, and the address Apple gave the app on that iPhone. Not the files themselves. The server forgets that address when you sign out.</p>
+      <p>Notices stay on the server for 90 days, upload news for 30. Whoever wrote a notice sees who has read it, and when.</p>
 
       <h2>For how long</h2>
       <ul>
@@ -63,7 +68,7 @@
         <li><strong>Microphone</strong>: recording voice notes and the sound of videos.</li>
         <li><strong>Photos</strong>, add only: saving an image or a video from the archive.</li>
         <li><strong>Face ID</strong>: protecting the app when it opens. The iPhone does the recognition; the app only learns whether it succeeded.</li>
-        <li><strong>Notifications</strong>: event reminders, invitations and subscription renewals, created on the iPhone.</li>
+        <li><strong>Notifications</strong>: event reminders, invitations and subscription renewals; notices from the administrator and, if you turn it on, files uploaded by others.</li>
       </ul>
       <p>They are all optional and can be turned off in Settings. On the Mac the app only asks for the local network.</p>
 
@@ -73,7 +78,7 @@
       <p>The server makes a copy of its database, without the files, every night and before every update, and keeps it for about two weeks: until then it still holds names, events and expenses. In the activity log your name stays for at most 400 days, without devices or addresses. Backups made by the person who runs the server may last longer: ask them.</p>
 
       <h2>Advertising and third parties</h2>
-      <p>Mind contains no advertising, no analytics and no components from other companies.</p>
+      <p>Mind contains no advertising, no analytics and no components from other companies. The iPhone app asks the App Store which version is the latest, and says nothing about you.</p>
 
       <h2>This site and support</h2>
       <p>These pages use no cookies and no analytics. They are hosted by GitHub Pages, which logs visitors' IP addresses for security: see <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">GitHub's privacy statement</a>. If you write to us, we use your message and your address only to answer you. From the App Store we only see the figures Apple gives to developers, such as the number of downloads: never who you are.</p>
@@ -81,7 +86,7 @@
       <h2>Who is responsible</h2>
       <p>The app and this site belong to Giovanni Rocco: <a href="mailto:giovanni.rocco83@gmail.com">giovanni.rocco83@gmail.com</a>. For data on a server run by someone else, for example to get a copy or have it corrected, please ask that person first: we have no access to it.</p>
       <p>If this policy changes, the updated version will be here.</p>
-      <p class="dato">Last updated: 30 December 2026</p>
+      <p class="dato">Last updated: 31 December 2026</p>
     </main>
     <footer>This site uses no cookies, no analytics and no content from other sites.</footer>
   </div>

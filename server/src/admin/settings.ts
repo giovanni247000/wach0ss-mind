@@ -1,4 +1,5 @@
 import type { Db } from '../core/db.ts';
+import type { PushKey } from '../notices/apns.ts';
 
 export interface SettingValues {
   server_id: string;
@@ -15,6 +16,8 @@ export interface SettingValues {
   sync_epoch: string | null;
   /** Da dove ripartono le revisioni di file e appuntamenti: lo scrive chi fa una copia, e conta solo se la si rimette (`NEXT_REV`). */
   rev_floor: number | null;
+  /** La chiave con cui Apple consegna le notifiche. Non esce mai da qui: si può solo cambiarla o toglierla. */
+  push_key: PushKey | null;
 }
 
 const DEFAULTS: SettingValues = {
@@ -27,6 +30,7 @@ const DEFAULTS: SettingValues = {
   last_backup_at: null,
   sync_epoch: null,
   rev_floor: null,
+  push_key: null,
 };
 
 /** Impostazioni nel database, lette una volta e tenute in memoria. */

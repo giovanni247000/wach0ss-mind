@@ -155,7 +155,7 @@ export class FakeServer {
     }
     // L'archivio, il calendario e la musica qui sono vuoti: le loro pagine si provano contro il server vero (web-real.ts).
     if (route === 'GET /files/summary') return { total: 0, unplaced: 0, unclassified: 0, by_class: {}, by_kind: {}, trash: 0 };
-    if (/^GET \/(files|folders|trash|playlists|calendar\/(occurrences|invites|search)|music\/(tracks|albums|artists))$/.test(route)) return { items: [], next_cursor: null };
+    if (/^GET \/(notices|files|folders|trash|playlists|calendar\/(occurrences|invites|search)|music\/(tracks|albums|artists))$/.test(route)) return { items: [], next_cursor: null };
     if (me['role'] !== 'admin') throw new Refusal(403, 'forbidden', 'Serve un amministratore.');
     if (route === 'DELETE /trash') return void (this.stats.trash = { count: 0, bytes: 0 });
     const [, area, kind, id, action] = url.pathname.split('/');
@@ -170,6 +170,8 @@ export class FakeServer {
       if (!/^(nass|https):\/\//.test(query.get('data') ?? '')) throw invalid({ data: 'Link non valido.' });
       return new Response('<svg xmlns="http://www.w3.org/2000/svg"/>', { headers: { 'Content-Type': 'image/svg+xml' } });
     }
+    if (route === 'GET /admin/notices') return { items: [] };
+    if (route === 'GET /admin/push') return { state: 'off', key_id: null, devices: 0, reason: null };
     if (route === 'GET /admin/settings') return this.settings;
     if (route === 'PATCH /admin/settings') {
       only(body, Object.keys(this.settings));
@@ -212,7 +214,7 @@ export class FakeServer {
   #bootstrap(me: User, token: string) {
     return {
       server: { id: 's', name: this.settings.server_name, version: '1.0.0', fingerprint: FINGERPRINT, addresses: this.#addresses(), trash_days: this.settings.trash_days, allow_unclassified: true, features: {} },
-      me: { ...this.#plain(me), can: me['can'], quota_bytes: null, used_bytes: 0, session_id: `sessione-${token}` },
+      me: { ...this.#plain(me), can: me['can'], quota_bytes: null, used_bytes: 0, session_id: `sessione-${token}`, notifications: { uploads: false, push: false } },
       users: this.users.map((user) => this.#plain(user)), classes: this.classes.map(({ default_grant, item_count, ...klass }) => ({ ...klass, grant: CONTRIBUTE })), expense_classes: [],
     };
   }

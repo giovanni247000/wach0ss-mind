@@ -62,6 +62,8 @@ La [guida all'installazione](docs/INSTALLAZIONE.md) spiega anche come raggiunger
 - **Permessi** persona per persona e classe per classe: solo guardare, aggiungere, modificare i propri o quelli di tutti, eliminare.
 - **Calendario condiviso** con classi proprie, inviti, ripetizioni e promemoria. Un impegno privato agli altri appare come «Occupato».
 - **Spese e abbonamenti**: chi ha speso, chi ha contribuito e quanto tocca a ciascuno, i totali del mese e dell'anno, i prossimi rinnovi con un avviso sull'iPhone. Chi le vede lo sceglie chi amministra, classe per classe.
+- **Avvisi**: chi amministra scrive a tutti o a chi sceglie, e l'avviso arriva come notifica sugli iPhone, normale o urgente. Ognuno può anche farsi dire quando qualcuno carica un file, e chi è stato.
+  Per farli arrivare subito anche ad app chiusa c'è [un passo in più](docs/INSTALLAZIONE.md#avvisi-e-notifiche).
 - **Musica**: album, artisti e playlist dai brani dell'archivio, anche a telefono bloccato e senza rete.
 - **Dal computer**, nel browser: lo stesso archivio, lo stesso calendario, le stesse spese, la stessa musica. I file e le cartelle si trascinano dentro, e si scaricano anche tutti insieme.
   Ognuno può scegliere un tema con il suo sfondo.
@@ -69,7 +71,7 @@ La [guida all'installazione](docs/INSTALLAZIONE.md) spiega anche come raggiunger
 - **Dischi**: chi amministra li gestisce dal browser. Li prepara, li collega e li scollega, ci sposta i file di Mind, ci fa una copia di sicurezza ogni notte, o ne importa il contenuto.
 - **Sul server**: anteprime di foto, video e PDF, cestino, ripristino delle copie, esportazione di tutto in cartelle normali.
 
-Sottoclassi e spese ci sono dalla versione 1.2 dell'app per iPhone. Con quelle di prima tutto il resto continua a funzionare, e le spese si usano dal browser.
+Sottoclassi e spese ci sono dalla versione 1.2 dell'app per iPhone, gli avvisi dalla 1.4. Con quelle di prima tutto il resto continua a funzionare, e le spese si usano dal browser.
 
 ## Il comando `nass`
 

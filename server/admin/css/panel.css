@@ -116,6 +116,15 @@ main:has(.savebar:not([hidden])) { scroll-padding-bottom: 6rem; }
 /* Attività */
 .filters { display: flex; flex-wrap: wrap; gap: 1rem; margin-bottom: 1rem; }
 .filters .field { flex: 0 1 14rem; }
+/* Avvisi: quelli inviati, e in cima a ogni pagina quelli ancora da leggere */
+.sent > li { display: flex; align-items: flex-start; gap: 1rem; padding: .85rem 0; border-top: 1px solid var(--line); }
+.sent > li:first-child { padding-top: 0; border-top: 0; }
+.sent-body { flex: 1; min-width: 0; }
+.sent-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+main[data-layout=fill] > .received { flex: none; max-height: 40dvh; overflow-y: auto; }
+main:has(.calendar) > .received { padding: 0 .9rem; }
+main:has(.calendar) > .received > .notice { margin-bottom: .7rem; }
+
 .day { max-width: 64rem; padding: 1rem 0; border-top: 1px solid var(--line); }
 .day h2::first-letter { text-transform: uppercase; }
 .log { margin-top: .4rem; }

@@ -238,7 +238,8 @@ type Bootstrap = {
   server: { id: string; name: string; version: string; fingerprint: string;   // identità del server, vedi §10
             addresses: Addresses; trash_days: number; allow_unclassified: boolean;
             features: { thumbnails: boolean; media: boolean; transcode: boolean } };
-  me: User & { can: Can; quota_bytes: number | null; used_bytes: number; session_id: string };
+  me: User & { can: Can; quota_bytes: number | null; used_bytes: number; session_id: string;
+               notifications: { uploads: boolean; push: boolean } };   // dalla 1.5, §14
   users: User[];          // anche i disattivati, per mostrare i nomi
   classes: Class[];       // solo quelle con view (tutte per l'admin), ordinate per area e position
   expense_classes: Class[];   // quelle delle spese, a parte: le app fino alla 1.1 non conoscono la loro area e non leggerebbero più niente (dalla 1.2)
@@ -492,8 +493,8 @@ type Occurrence = Omit<Event, "created_at"> & {
 
 **Promemoria.** `reminders` vale per il proprietario e per gli invitati che non hanno rifiutato. Il valore arriva a chiunque veda l'evento per intero, altrimenti chi lo modifica cancellerebbe
 quelli del proprietario: **decide l'app** se programmarli, e chi vede soltanto l'evento non riceve nulla. Sono notifiche locali: l'app
-programma le prossime 60 (iOS ne tiene 64 per app) e le aggiorna a ogni apertura e con l'aggiornamento in background. Non ci sono notifiche push: inviti e modifiche
-degli altri arrivano quando l'app si aggiorna, e la schermata degli inviti lo dice.
+programma le prossime 60 (iOS ne tiene 64 per app) e le aggiorna a ogni apertura e con l'aggiornamento in background. Gli inviti e le modifiche degli
+altri non passano dal servizio di Apple, che serve solo agli avvisi e ai file caricati (sezione 14): arrivano quando l'app si aggiorna, e la schermata degli inviti lo dice.
 
 - `GET /calendar/occurrences?from=YYYY-MM-DD&to=YYYY-MM-DD&tz=<IANA>&class=<id>&owner=<id>` → `{items: Occurrence[]}`, giorni compresi nel fuso `tz`,
   massimo 400 giorni e 50.000 date (oltre, 422 su `to`), ordinati per inizio. `class` si può ripetere.
@@ -614,7 +615,7 @@ Impostazioni: `trash_days` 30, `allow_unclassified` `true`.
 - `GET /admin/stats` → `{disk: {total, free}, files: {count, bytes}, trash: {count, bytes}, by_kind: [{kind, count, bytes}], by_class: [{class_id, count, bytes}], by_user: [{user_id, count, bytes}], server: {version, node, platform, arch, uptime, started_at, last_backup_at: number | null, nightly_backup: boolean}}`.
   `last_backup_at` è l'ultima copia fatta con `nass copia` su un altro disco; `nightly_backup` dice se deve partire da sola ogni notte. Chi amministra va avvisato quando la copia manca, e
   quando ha più di 3 giorni se parte ogni notte o più di 30 se si fa a mano
-- `GET /admin/activity?user=&kind=&limit=&cursor=` → `Page<Activity>`. `kind`: `file`, `event`, `expense`, `playlist`, `auth`, `admin` (utenti, classi, impostazioni e dischi), `report` (segnalazioni)
+- `GET /admin/activity?user=&kind=&limit=&cursor=` → `Page<Activity>`. `kind`: `file`, `event`, `expense`, `playlist`, `auth`, `admin` (utenti, classi, impostazioni, avvisi e dischi), `report` (segnalazioni)
 
 ```ts
 type Activity = { id: string; at: number; user_id: string | null; action: string; target_type: string | null; target_id: string | null; target_name: string | null; detail: object };
@@ -622,7 +623,7 @@ type Activity = { id: string; at: number; user_id: string | null; action: string
 
 `action`: `auth.login auth.login_failed auth.invite_accepted auth.password_changed file.upload file.replace file.rename file.classify file.trash file.restore
 file.purge event.create event.update event.delete expense.create expense.update expense.delete playlist.create playlist.delete user.create user.update user.grants user.invite user.delete
-class.create class.update class.grants class.delete settings.update disk.archive disk.adopt disk.backup disk.no_backup disk.import disk.cleanup
+class.create class.update class.grants class.delete settings.update notice.send notice.withdraw disk.archive disk.adopt disk.backup disk.no_backup disk.import disk.cleanup
 report.file report.event report.expense report.playlist`.
 Togliere una data, o una data e le successive, è `event.update` con `detail` `{scope, occurrence, removed: true}`: `event.delete` vuol dire che è sparito l'evento intero.
 Creare una persona scrive solo `user.create`, anche se nasce con un invito e dei permessi.
@@ -647,7 +648,7 @@ event: change
 data: {"topics":["files"],"origin":"<session_id di chi ha fatto la modifica>"}
 ```
 
-`topics`: `files`, `folders`, `calendar`, `expenses`, `playlists`, `classes`, `me` (permessi o profilo cambiati → rifare `/bootstrap`), `users`, `disks` (solo a chi amministra, §12).
+`topics`: `files`, `folders`, `calendar`, `expenses`, `playlists`, `classes`, `me` (permessi o profilo cambiati → rifare `/bootstrap`), `users`, `disks` (solo a chi amministra, §12), `notices` (§14).
 È solo un segnale: i dati si richiedono con le rotte normali. Arriva soltanto a chi è interessato dalla modifica. Verso lo stesso dispositivo passano almeno 2 secondi tra un segnale e l'altro: il
 primo parte subito, i seguenti si uniscono, e se vengono da sessioni diverse `origin` è `null`.
 L'app, l'app File e Condividi usano la stessa sessione: `origin` non va usato per ignorare un segnale.
@@ -996,3 +997,53 @@ Chi elimina l'account esce da `people` ed entra in `former_people`: così la sua
 `charges`. Vale anche per una spesa sola che deve ancora arrivare.
 
 Ogni valuta fa conto a sé: il server non converte e non somma.
+
+## 14. Avvisi e notifiche (dalla 1.5)
+
+Due cose finiscono nello stesso elenco di una persona, e sul suo iPhone come notifica: gli **avvisi**, scritti da chi amministra a tutti o a chi sceglie, e le **notizie dei
+caricamenti**, per chi le ha chieste. Un server più vecchio non ha `me.notifications` in `/bootstrap`: l'app allora non mostra né gli uni né le altre.
+
+```ts
+type Notice = { id: string; kind: "notice" | "upload"; sender_id: string | null;   // null: chi l'ha scritto non ha più un account
+                title: string; body: string;    // pronti da mostrare: "Avviso da Anna" e il testo; "Anna ha caricato 12 file" e "a.pdf, b.pdf, c.pdf e altri 9"
+                urgent: boolean; created_at: number; read_at: number | null;
+                file_id: string | null };       // solo se la notizia è di un file solo, e lo si vede ancora
+type SentNotice = { id: string; sender_id: string | null; text: string; urgent: boolean; to_all: boolean; created_at: number;
+                    recipients: { user_id: string; read_at: number | null }[] };
+```
+
+### 14.1 Per tutti
+
+- `GET /notices` → `{items: Notice[]}`: i propri, dal più nuovo, al massimo 100
+- `POST /notices/read` `{ids}` → 204. Conta solo la prima volta; gli id di altri si ignorano
+- `PUT /me/notifications` `{uploads}` → `{uploads, push}`. `uploads`: vuole sapere quando qualcuno carica un file. All'inizio è `false`
+- `PUT /me/push` `{token, topic, team, sandbox}` → `{uploads, push}`: l'indirizzo che Apple ha dato all'app su questo dispositivo (`token`, esadecimale), il suo bundle id, il team che
+  l'ha firmata, e se è installata da Xcode. L'app lo ripete a ogni avvio. Vale finché dura la sessione; lo stesso indirizzo in un'altra sessione passa a quella
+- `DELETE /me/push` → 204
+
+**Le notizie dei caricamenti** parlano solo di file nuovi che chi le riceve trova nel proprio archivio: mai dei file privati di altri, delle nuove versioni, di ciò che viene copiato da un
+disco, e mai a chi ha caricato. Si aspettano 8 secondi senza altri file, e finché ne stanno arrivando (al massimo 5 minuti): di molti insieme se ne dice una volta sola.
+
+### 14.2 Per chi amministra
+
+- `GET /admin/notices` → `{items: SentNotice[]}`: gli avvisi di chiunque amministri, dal più nuovo
+- `POST /admin/notices` `{text, urgent?, user_ids}` → 201 `SentNotice`. `text` fino a 500 caratteri, gli a capo restano. `user_ids: null` = a tutte le persone attive, chi scrive compreso;
+  il campo è obbligatorio, così dimenticarlo non scrive a tutti. Una persona che non c'è, o è disattivata → 422
+- `DELETE /admin/notices/{id}` → 204: sparisce dagli elenchi di tutti
+
+Gli avvisi restano 90 giorni, le notizie dei caricamenti 30.
+
+### 14.3 Il servizio di notifica di Apple
+
+A un'app chiusa può scrivere solo Apple (APNs), e per chiederglielo serve la chiave di chi pubblica l'app. Senza chiave non parte nulla verso Apple: `push` è `false`, e l'app fa da sé, con
+notifiche locali, quando si collega (canale dal vivo o aggiornamento in secondo piano). Quando `push` è `true` non ne crea. `push` vale per la sessione che lo chiede: c'è la chiave, il
+dispositivo si è fatto conoscere, e l'ultima risposta di Apple non è un rifiuto della chiave. Se cambia arriva il segnale `me`.
+
+- `GET /admin/push` → `{state, key_id, devices, reason}`. `state`: `off` (nessuna chiave), `waiting` (nessun iPhone si è ancora fatto conoscere), `ready`, `refused` (Apple non accetta la
+  chiave: `reason` è la sua parola, per esempio `InvalidProviderToken`), `unreachable` (Apple non risponde). Se non lo sa ancora il server lo chiede ad Apple, con un indirizzo che non è di nessuno
+- `PUT /admin/push` `{key_id, key}` → come sopra. `key` è il testo del file `.p8`: resta nel database del server e nelle sue copie, e nessuna rotta lo restituisce
+- `DELETE /admin/push` → 204
+
+La notifica ha titolo e testo della `Notice` (i nomi lunghi accorciati), `apns-collapse-id` uguale al suo `id`, `interruption-level` `time-sensitive` se è urgente e `active` altrimenti,
+e `link`: `nass://file/{id}` per la notizia di un file solo, `nass://notice/{id}` per il resto. Se Apple non risponde si riprova dopo 5 e 30 secondi, 2, 10 e 30 minuti. Un indirizzo che Apple
+dice non valere più si dimentica.

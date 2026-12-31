@@ -34,6 +34,8 @@ const SENTENCES = {
   'class.grants': { by: 'ha cambiato chi può usare la classe %' },
   'class.delete': { by: 'ha eliminato la classe %' },
   'settings.update': { by: 'ha cambiato le impostazioni del server' },
+  'notice.send': { by: 'ha inviato un avviso' },
+  'notice.withdraw': { by: 'ha ritirato un avviso' },
   'disk.archive': { by: 'ha spostato i file di Mind su %' },
   'disk.adopt': { by: 'ha scelto i file di Mind che stavano su %' },
   'disk.backup': { by: 'ha scelto % per la copia di sicurezza' },
@@ -58,6 +60,7 @@ export const REASONS = {
 function precise(/** @type {Activity} */ { action, detail, user_id, target_id }) {
   const isSelf = user_id !== null && user_id === target_id;
   if (action === 'user.delete' && isSelf) return 'ha eliminato il proprio account';
+  if (action === 'notice.send' && detail?.['people']) return `ha inviato un avviso${detail['urgent'] ? ' urgente' : ''} a ${detail['to_all'] ? 'tutti' : detail['people'] === 1 ? 'una persona' : `${detail['people']} persone`}`;
   if (action !== 'user.update') return undefined;
   if (isSelf) return detail?.['role'] === 'member' ? 'ha lasciato l\'amministrazione' : 'ha modificato il proprio profilo';
   if (detail?.['sessions']) return 'ha scollegato i dispositivi di %';

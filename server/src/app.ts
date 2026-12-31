@@ -43,6 +43,9 @@ import * as library from './music/library.ts';
 import * as playlists from './music/playlists.ts';
 import { localAddresses } from './net/addresses.ts';
 import { ownTls, PublicCertificate } from './net/tls.ts';
+import { Push } from './notices/push.ts';
+import * as notices from './notices/routes.ts';
+import { UploadNews } from './notices/uploads.ts';
 import { Desk } from './storage/desk.ts';
 import { serveWeb } from './web/static.ts';
 
@@ -70,13 +73,15 @@ export function createApp(config: Config, now: () => number = Date.now): App {
   const settings = new Settings(db);
   const store = new Store(config.dataDir);
   const live = new Live(bus, config.liveEvery);
-  const ctx: Ctx = { config, log, db, bus, live, settings, store, now, tls: null, media: undefined as never, disks: undefined as never };
+  const ctx: Ctx = { config, log, db, bus, live, settings, store, now, tls: null, media: undefined as never, disks: undefined as never, push: undefined as never, news: undefined as never };
   ctx.media = createMedia(ctx);
   ctx.disks = new Desk(ctx);
+  ctx.push = new Push(ctx);
+  ctx.news = new UploadNews(ctx);
 
   const replays = new Replays(now);
   const router = new Router();
-  const modules = [accounts, files, folders, trash, uploads, content, downloads, sync, calendar, expenses, library, playlists, adminUsers, adminClasses, adminServer, adminDisks, activityLog, reports];
+  const modules = [accounts, files, folders, trash, uploads, content, downloads, sync, calendar, expenses, library, playlists, notices, adminUsers, adminClasses, adminServer, adminDisks, activityLog, reports];
   for (const module of modules) module.register(router, ctx);
   router.get('/live', 'user', (req) => {
     live.add(req.user.id, req.session.id, req.res);
@@ -176,6 +181,8 @@ export function createApp(config: Config, now: () => number = Date.now): App {
       await Promise.all([https, http].map((server) => stop(server)));
       await disks;
       await uploads.uploadsIdle();
+      ctx.news.close();
+      ctx.push.close();
       await ctx.media.close();
       // La copia notturna già cominciata si finisce: risulta fatta, e senza aspettarla quella notte non ce ne sarebbe una.
       await jobs;

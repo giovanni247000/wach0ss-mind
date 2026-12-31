@@ -82,7 +82,7 @@ test('accesso: gli errori restano nel modulo, poi si entra; uscendo il gettone s
 test('ogni pagina si apre, ha un titolo e comandi con un nome', async () => {
   const { anna, marco, sofia, documents, busy } = await enter();
   for (const hash of ['#/utenti', '#/utenti/nuovo', `#/utenti/${marco.id}`, `#/utenti/${anna.id}`, `#/utenti/${sofia.id}`, '#/classi', '#/classi/nuova?area=files', '#/classi/nuova?area=calendar',
-    `#/classi/${documents.id}`, `#/classi/${busy.id}`, '#/permessi', '#/attivita', '#/impostazioni', '#/profilo', '#/panoramica']) {
+    `#/classi/${documents.id}`, `#/classi/${busy.id}`, '#/permessi', '#/avvisi', '#/attivita', '#/impostazioni', '#/profilo', '#/panoramica']) {
     await go(hash);
     assert.match(page.document.title, /^.+ · Casa$/, hash);
   }

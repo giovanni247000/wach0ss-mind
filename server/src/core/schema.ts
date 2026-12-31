@@ -361,6 +361,44 @@ const MIGRATIONS: string[] = [
   ) STRICT, WITHOUT ROWID;
   CREATE INDEX expense_reminders_user ON expense_reminders(user_id);
   `,
+  `
+  -- Dalla 1.5. Gli avvisi di chi amministra, e le notizie dei caricamenti per chi le vuole.
+  CREATE TABLE notices (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('notice', 'upload')),
+    -- Chi l'ha scritto, o chi ha caricato. Un avviso resta, senza nome, anche se il suo account non c'è più.
+    sender_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    text TEXT NOT NULL,
+    urgent INTEGER NOT NULL,
+    -- Mandato a tutti, e non scegliendo le persone: serve solo a dirlo così.
+    to_all INTEGER NOT NULL,
+    -- Dei caricamenti restano i file, non i loro nomi: chi la riceve può non vederli più. Sono i primi, count dice quanti erano.
+    files TEXT NOT NULL,
+    count INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX notices_sender ON notices(sender_id);
+  CREATE TABLE notice_recipients (
+    notice_id TEXT NOT NULL REFERENCES notices(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    read_at INTEGER,
+    PRIMARY KEY (notice_id, user_id)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX notice_recipients_user ON notice_recipients(user_id);
+
+  -- L'indirizzo che Apple dà all'app su un iPhone, e di quale app si tratta. Chi esce lo porta via con la sessione.
+  CREATE TABLE push_devices (
+    session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+    token TEXT NOT NULL UNIQUE,
+    topic TEXT NOT NULL,
+    team TEXT NOT NULL,
+    sandbox INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  ) STRICT;
+
+  -- Vuole sapere quando qualcuno carica un file.
+  ALTER TABLE users ADD COLUMN notify_uploads INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

@@ -424,7 +424,7 @@ test('bootstrap: solo le classi che si possono vedere, e tutte le persone', asyn
   assert.deepEqual(boot.me, {
     id: bea.id, username: 'bea', display_name: 'Bea', color: '#0B6B74', role: 'member', active: true, can: { music: false, shared_playlists: true },
     quota_bytes: 5000, used_bytes: 100,
-    session_id: bea.session,
+    session_id: bea.session, notifications: { uploads: false, push: false },
   });
   assert.deepEqual(boot.users.map((u: any) => [u.username, u.active, Object.keys(u).length]), [['ada', true, 6], ['bea', true, 6], ['ciro', false, 6]]);
   assert.deepEqual(boot.classes, [

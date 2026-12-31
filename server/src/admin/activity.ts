@@ -8,7 +8,7 @@ export type Action =
   | 'file.upload' | 'file.replace' | 'file.rename' | 'file.classify' | 'file.trash' | 'file.restore' | 'file.purge'
   | 'event.create' | 'event.update' | 'event.delete' | 'expense.create' | 'expense.update' | 'expense.delete' | 'playlist.create' | 'playlist.delete'
   | 'user.create' | 'user.update' | 'user.grants' | 'user.invite' | 'user.delete'
-  | 'class.create' | 'class.update' | 'class.grants' | 'class.delete' | 'settings.update'
+  | 'class.create' | 'class.update' | 'class.grants' | 'class.delete' | 'settings.update' | 'notice.send' | 'notice.withdraw'
   | 'disk.archive' | 'disk.adopt' | 'disk.backup' | 'disk.no_backup' | 'disk.import' | 'disk.cleanup'
   | 'report.file' | 'report.event' | 'report.expense' | 'report.playlist';
 

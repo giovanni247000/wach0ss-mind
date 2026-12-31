@@ -5,6 +5,7 @@ import { watchDisks } from './disks/watch.js';
 import { h, nodes, swap, throttle } from './dom.js';
 import { counted, number } from './format.js';
 import { icon } from './icons.js';
+import { openNotices } from './notices.js';
 import { activity } from './pages/activity.js';
 import { calendar } from './pages/calendar.js';
 import { classes, klass, newClass } from './pages/classes.js';
@@ -12,6 +13,7 @@ import { disks } from './pages/disks.js';
 import { expenses } from './pages/expenses.js';
 import { files } from './pages/files.js';
 import { music } from './pages/music.js';
+import { notices } from './pages/notices.js';
 import { overview } from './pages/overview.js';
 import { permissions } from './pages/permissions.js';
 import { profile } from './pages/profile.js';
@@ -53,6 +55,7 @@ const ROUTES = [
   ['classi/nuova', 'classi', newClass, 'admin'],
   ['classi/:id', 'classi', klass, 'admin'],
   ['permessi', 'permessi', permissions, 'admin'],
+  ['avvisi', 'avvisi', notices, 'admin'],
   ['attivita', 'attivita', activity, 'admin'],
   ['impostazioni', 'impostazioni', settings, 'admin'],
 ];
@@ -61,7 +64,7 @@ const SECTIONS = [['file', 'File', 'files'], ['calendario', 'Calendario', 'calen
 /** @type {[path: string, name: string, icon: string][]} */
 const ADMINISTRATION = [
   ['panoramica', 'Panoramica', 'overview'], ['dischi', 'Dischi', 'disk'], ['utenti', 'Utenti', 'users'], ['classi', 'Classi', 'classes'], ['permessi', 'Permessi', 'permissions'],
-  ['attivita', 'Attività', 'activity'], ['impostazioni', 'Impostazioni', 'settings'],
+  ['avvisi', 'Avvisi', 'bell'], ['attivita', 'Attività', 'activity'], ['impostazioni', 'Impostazioni', 'settings'],
 ];
 
 /** @returns {{ section: string, open: (page: Page) => void, audience: Audience, params: string[], query: URLSearchParams } | null} */
@@ -124,6 +127,7 @@ export function openShell(root, context, lost, signOut) {
   const main = h('main');
   const player = h('section', { class: 'player', 'aria-label': 'In riproduzione', hidden: true });
   const uploads = h('section', { class: 'uploads', 'aria-label': 'Caricamenti', hidden: true });
+  const received = openNotices(context);
 
   // Su uno schermo stretto il menu e il riquadro si aprono sopra la pagina, e si chiudono toccando fuori.
   const narrow = matchMedia('(max-width: 56rem)');
@@ -251,7 +255,7 @@ export function openShell(root, context, lost, signOut) {
         if (!gone.aborted) pending = count;
       },
     };
-    main.replaceChildren(h('div', { class: 'title' }, above, drawer, mark, title, actions, about), body);
+    main.replaceChildren(h('div', { class: 'title' }, above, drawer, mark, title, actions, about), received, body);
     found.open(page);
     // Una pagina può mandare subito altrove.
     if (!gone.aborted) top();

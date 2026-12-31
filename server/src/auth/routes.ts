@@ -12,6 +12,7 @@ import type { Req, Router } from '../core/router.ts';
 import { bool, color, id, object, oneOf, optional, str, type Check } from '../core/validate.ts';
 import { resetSync } from '../files/changes.ts';
 import { addresses } from '../net/links.ts';
+import { notificationsJson } from '../notices/routes.ts';
 import { brakeOf, confirm, wrongPassword } from './confirm.ts';
 import { findInvite, type Invited } from './invites.ts';
 import { hashPassword, verifyPassword } from './passwords.ts';
@@ -59,14 +60,15 @@ function enter(ctx: Ctx, req: Req, userId: string, device: Device, action: Actio
   return { ...session, user: userJson(ctx.db.get('SELECT * FROM users WHERE id = ?', userId)!) };
 }
 
-function bootstrap(ctx: Ctx, { user, session }: Req) {
+function bootstrap(ctx: Ctx, req: Req) {
+  const { user, session } = req;
   const { can_music, can_shared_playlists, quota_bytes, ...profile } = user;
   return {
     server: {
       id: ctx.settings.get('server_id'), name: ctx.settings.get('server_name'), version: VERSION, fingerprint: ctx.tls?.fingerprint ?? '', addresses: addresses(ctx),
       trash_days: ctx.settings.get('trash_days'), allow_unclassified: ctx.settings.get('allow_unclassified'), features: ctx.media.features,
     },
-    me: { ...profile, can: { music: can_music, shared_playlists: can_shared_playlists }, quota_bytes, used_bytes: usedBytes(ctx, user.id), session_id: session.id },
+    me: { ...profile, can: { music: can_music, shared_playlists: can_shared_playlists }, quota_bytes, used_bytes: usedBytes(ctx, user.id), session_id: session.id, notifications: notificationsJson(ctx, req) },
     users: alphabetical(ctx.db.all('SELECT * FROM users').map(userJson), (person) => person.display_name),
     ...knownClasses(ctx, user),
   };

@@ -140,7 +140,10 @@ function createFile(ctx: Ctx, user: AuthUser, { origin, tz, isFromDisk }: Sender
     const hasPlace = folder === null || (folder !== UNPLACED && ctx.db.get('SELECT 1 FROM folders WHERE id = ? AND user_id = ?', folder, user.id));
     if (hasPlace) ctx.db.run('INSERT INTO placements (user_id, file_id, folder_id, placed_at) VALUES (?, ?, ?, ?)', user.id, id, folder, now);
   });
-  if (!isFromDisk) record(ctx, user.id, 'file.upload', { type: 'file', id, name }, { size: upload.size });
+  if (!isFromDisk) {
+    record(ctx, user.id, 'file.upload', { type: 'file', id, name }, { size: upload.size });
+    ctx.db.afterCommit(() => ctx.news.add(user.id, id));
+  }
   return { fileId: id, dropped: null };
 }
 

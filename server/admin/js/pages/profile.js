@@ -1,5 +1,8 @@
+import { api } from '../api.js';
 import { textButton } from '../controls.js';
+import { toastError } from '../dialogs.js';
 import { h, swap, throttle } from '../dom.js';
+import { toggle } from '../forms.js';
 import { bytes } from '../format.js';
 import { avatar, link, section } from '../parts.js';
 import { about, connection } from '../profile/about.js';
@@ -18,16 +21,17 @@ export function profile(/** @type {Page} */ page) {
   const { context } = page;
   page.heading('Il tuo profilo');
   const edit = textButton({ icon: 'edit', label: 'Modifica', onclick: () => void editProfile(context) });
-  const [who, space, server] = [h('div'), h('div'), h('div')];
+  const [who, space, news, server] = [h('div'), h('div'), h('div'), h('div')];
   const linked = devices(page);
   const measure = () => swap(space, usage(context.me));
   const draw = () => {
     swap(who, identity(context.me, edit));
     measure();
+    swap(news, notifications(context.me));
     swap(server, connection(context));
   };
   draw();
-  page.body.append(h('div', { class: 'profile' }, who, themes(), space, linked.element,
+  page.body.append(h('div', { class: 'profile' }, who, themes(), space, news, linked.element,
     section('Sicurezza', 'Dopo il cambio l\'accesso resta aperto solo qui.', textButton({ icon: 'permissions', label: 'Cambia password', onclick: async () => (await changePassword(context)) && linked.reload() })),
     server, about(context),
     section('Account', null, h('div', { class: 'actions' },
@@ -44,6 +48,23 @@ const identity = (/** @type {Me} */ me, /** @type {HTMLElement} */ edit) => h('s
   h('div', {}, h('h2', {}, me.display_name), h('dl', { class: 'facts' }, h('dt', {}, 'Nome utente'), h('dd', {}, me.username), h('dt', {}, 'Ruolo'), h('dd', {}, me.role === 'admin' ? 'Amministra' : 'Utente')),
     me.role === 'admin' && h('p', { class: 'hint' }, link(`#/utenti/${me.id}`, 'La tua scheda tra gli utenti'))),
   edit);
+
+/** Vale su tutti gli iPhone di questa persona: gli avvisi di chi amministra arrivano comunque. */
+function notifications(/** @type {Me} */ me) {
+  const uploads = toggle({
+    name: 'notify-uploads', label: 'Quando qualcuno carica un file', value: me.notifications?.uploads ?? false,
+    about: 'Una notifica sui tuoi iPhone, con il nome di chi lo ha caricato. Solo per i file che puoi vedere: di molti insieme ne arriva una sola.',
+    onpick: async (on) => {
+      try {
+        me.notifications = await api.put('/me/notifications', { uploads: on });
+      } catch (error) {
+        uploads.input.checked = !on;
+        toastError(error);
+      }
+    },
+  });
+  return section('Notifiche', null, uploads.element);
+}
 
 function usage(/** @type {Me} */ { used_bytes: used, quota_bytes: quota }) {
   if (!quota) return section('Spazio usato sul server', null, h('p', { class: 'figure' }, bytes(used)));

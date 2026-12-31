@@ -9,6 +9,7 @@ import { cleanOrphans, cleanUploads, shiftUploads } from './files/cleanup.ts';
 import { trimJournal } from './files/sync.ts';
 import { purgeExpired, shiftTrash } from './files/trash.ts';
 import { resumeMedia } from './media/queue.ts';
+import { purgeNotices } from './notices/model.ts';
 
 // Ciò che il server fa da solo: all'avvio riprende le analisi rimaste, ogni notte fa le pulizie e la copia del database, e intanto tiene d'occhio l'orologio.
 
@@ -51,6 +52,7 @@ const CLEANING: Job[] = [
   ['diario della sincronizzazione', trimJournal],
   ['eventi eliminati', purgeDeletedEvents],
   ['spese eliminate', purgeDeletedExpenses],
+  ['avvisi vecchi', purgeNotices],
   ['sessioni scadute', removeExpiredSessions],
   ['inviti scaduti', removeExpiredInvites],
   ['registro delle attività', trimActivity],
@@ -79,6 +81,7 @@ const DATES = [
   'UPDATE invites SET created_at = created_at + :delta, expires_at = expires_at + :delta WHERE created_at BETWEEN :since AND :until',
   'UPDATE events SET deleted_at = deleted_at + :delta WHERE deleted_at BETWEEN :since AND :until',
   'UPDATE expenses SET deleted_at = deleted_at + :delta WHERE deleted_at BETWEEN :since AND :until',
+  'UPDATE notices SET created_at = created_at + :delta WHERE created_at BETWEEN :since AND :until',
   'UPDATE sessions SET last_used_at = last_used_at + :delta WHERE last_used_at BETWEEN :since AND :until',
 ];
 

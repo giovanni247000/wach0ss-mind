@@ -2,6 +2,8 @@ import type { Config } from '../config.ts';
 import type { Settings } from '../admin/settings.ts';
 import type { Store } from '../files/store.ts';
 import type { Live } from '../live/sse.ts';
+import type { Push } from '../notices/push.ts';
+import type { UploadNews } from '../notices/uploads.ts';
 import type { Desk } from '../storage/desk.ts';
 import type { TlsMaterial } from '../net/tls.ts';
 import type { Bus } from './bus.ts';
@@ -44,6 +46,10 @@ export interface Ctx {
   store: Store;
   media: Media;
   disks: Desk;
+  /** Gli iPhone a cui si scrive attraverso Apple. */
+  push: Push;
+  /** Chi vuole sapere dei file che arrivano. */
+  news: UploadNews;
   /** Il certificato in uso; null finché il server non è partito. */
   tls: TlsMaterial | null;
   /** L'ora corrente; i test la possono spostare. */

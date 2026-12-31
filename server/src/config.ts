@@ -17,6 +17,8 @@ export interface Config {
   /** Sito dell'app, senza barra finale: rende gli inviti toccabili in qualunque chat. */
   siteUrl: string | null;
   setupCode: string | null;
+  /** Un altro indirizzo al posto del servizio di notifica di Apple: serve solo alle prove. */
+  pushUrl: string | null;
   /** La copia su un altro disco parte da sola ogni notte. La fa `nass-copia.timer`: qui serve solo a dire quando qualcosa non va. */
   nightlyCopy: boolean;
   minFreeBytes: number;
@@ -53,6 +55,7 @@ export function readConfig(env: Record<string, string | undefined> = process.env
     advertise: (env['NASS_ADVERTISE'] ?? '').split(',').map((s) => s.trim()).filter(Boolean),
     siteUrl,
     setupCode: env['NASS_SETUP_CODE']?.trim() || null,
+    pushUrl: null,
     nightlyCopy: Boolean(env['NASS_COPIA']?.trim()),
     minFreeBytes: minFree * 1024 * 1024,
     liveEvery: 2000,
