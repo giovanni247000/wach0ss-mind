@@ -176,7 +176,7 @@ test('con la chiave di Apple l\'avviso va all\'iPhone, firmato e completo', asyn
   refused(await bea.put('/me/push', phone('z')), 422, 'validation');
 
   const { id } = await ada.ok(201, 'POST', '/admin/notices', { text: 'Ciao\na tutti 👋', user_ids: [bea.id, ciro.id], urgent: true });
-  const [push] = await until(() => deliveries.length && deliveries, 'la consegna');
+  const [push] = await until(() => (deliveries.length ? deliveries : null), 'la consegna');
   assert.equal(push!.token, 'a'.repeat(64));
   assert.deepEqual(push!.payload, {
     aps: { alert: { title: 'Avviso da Ada', body: 'Ciao\na tutti 👋' }, sound: 'default', 'interruption-level': 'time-sensitive', 'thread-id': 'avvisi' }, link: `nass://notice/${id}`,
@@ -209,7 +209,7 @@ test('una notizia di un file apre il file, e il telefono segue chi lo usa', asyn
   await ciro.ok(200, 'PUT', '/me/notifications', { uploads: true });
   await ciro.ok(200, 'PUT', '/me/push', phone('b', { sandbox: true }));
   const file = await bea.upload('Pianta.pdf', 'uno', { class_ids: [plans] });
-  const [push] = await until(() => deliveries.length && deliveries, 'la consegna');
+  const [push] = await until(() => (deliveries.length ? deliveries : null), 'la consegna');
   assert.deepEqual([push!.payload.link, push!.payload.aps['thread-id'], push!.payload.aps['interruption-level']], [`nass://file/${file.id}`, 'caricamenti', 'active']);
 
   // Sullo stesso iPhone entra Bea: gli avvisi di Ciro non ci vanno più, nemmeno se lui non è uscito.
