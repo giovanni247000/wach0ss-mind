@@ -813,11 +813,18 @@ test('un doppio clic per aprire non preme anche ciò che si apre, e uno su «Sca
   }
 });
 
+test('una data si scrive senza anno solo finché l\'anno è quello di adesso', async () => {
+  const { deadline } = await load('format');
+  const giugno = new Date(2026, 5, 1, 14, 30).getTime();
+  assert.equal(deadline(giugno, new Date(2026, 11, 31, 23, 59).getTime()), '1º giugno alle 14:30');
+  assert.equal(deadline(giugno, new Date(2027, 0, 1).getTime()), '1º giugno 2026 alle 14:30');
+});
+
 test('le informazioni accanto: tutto ciò che si sa, i comandi permessi, e si aggiornano da sole', async (t) => {
   const { nass, anna, marco, work } = await studio(t);
   const own = nass.klass('files', 'Diario', { [marco.id]: 'vaoo' }, { scope: 'personal' });
-  const media = { width: 4000, height: 3000, duration: 187, artist: 'Chi suona', album: 'Raccolta', taken_at: new Date(2026, 5, 1, 14, 30).getTime() };
-  nass.file(marco.id, 'mare.jpg', [work, own], { media, content: 'x'.repeat(2_400_000), modifiedAt: new Date(2026, 5, 2, 9, 5).getTime() });
+  const media = { width: 4000, height: 3000, duration: 187, artist: 'Chi suona', album: 'Raccolta', taken_at: new Date(2025, 5, 1, 14, 30).getTime() };
+  nass.file(marco.id, 'mare.jpg', [work, own], { media, content: 'x'.repeat(2_400_000), modifiedAt: new Date(2025, 5, 2, 9, 5).getTime() });
   nass.file(marco.id, 'nudo.xyz');
   nass.file(anna.id, 'zanna.txt', [work]);
   const desk = await openDesk(t, nass, marco);
@@ -828,7 +835,7 @@ test('le informazioni accanto: tutto ciò che si sa, i comandi permessi, e si ag
   await until('le informazioni', () => side.textContent.includes('Dimensione'));
   assert.equal(control('Informazioni').getAttribute('aria-pressed'), 'true');
   const facts = () => side.all('dl > div').map((row) => `${row.querySelector('dt')!.textContent}: ${row.querySelector('dd')!.textContent}`);
-  assert.deepEqual(facts().slice(0, 9), ['Proprietario: MTu', 'Dimensione: 2,4 MB', 'Tipo: Immagine JPG', 'Risoluzione: 4000 × 3000', 'Durata: 3:07', 'Artista: Chi suona', 'Album: Raccolta', 'Scattato: 1º giugno alle 14:30', 'Modificato: 2 giugno alle 09:05']);
+  assert.deepEqual(facts().slice(0, 9), ['Proprietario: MTu', 'Dimensione: 2,4 MB', 'Tipo: Immagine JPG', 'Risoluzione: 4000 × 3000', 'Durata: 3:07', 'Artista: Chi suona', 'Album: Raccolta', 'Scattato: 1º giugno 2025 alle 14:30', 'Modificato: 2 giugno 2025 alle 09:05']);
   assert.ok(facts()[9]!.startsWith('Aggiunto: oggi alle '), facts()[9]);
   assert.ok(side.textContent.includes('Diario: la vedi tu e chi amministra il server') && side.textContent.includes('Da sistemare'));
   assert.ok(!side.textContent.includes('Dove l\'hanno messo'), 'lo sa solo chi amministra');
