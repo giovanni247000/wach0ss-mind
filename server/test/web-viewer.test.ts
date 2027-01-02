@@ -516,9 +516,12 @@ test('una foto con il mouse e con le dita: un clic nasconde i comandi, due ingra
     touch('pointerup', x);
   };
   tap();
+  const first = performance.now();
   await until('i comandi spariscono', () => element.hasAttribute('data-bare'));
   key('Tab');
   assert.ok(!element.hasAttribute('data-bare'), 'chi usa la tastiera li ritrova');
+  // Il timer può scattare un millisecondo prima dei 250 dell'orologio preciso: il clic dopo sarebbe ancora il secondo di due.
+  await until('il primo clic è lontano', () => performance.now() - first > 300);
   tap();
   tap();
   assert.equal(scale(), 2.5);
