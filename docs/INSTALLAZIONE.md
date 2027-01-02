@@ -302,6 +302,19 @@ A un'app chiusa può scrivere solo Apple, e lo fa solo per chi pubblica l'app su
 Il server deve poter uscire su Internet, verso `api.push.apple.com`, porta 443. Con la chiave il testo degli avvisi, e il nome dei file caricati per chi vuole saperlo, passano dal servizio di
 notifica di Apple. Per smettere c'è «Togli la chiave», nella stessa pagina: gli avvisi continuano ad arrivare come prima. La chiave resta nel database del server, e quindi anche nelle sue copie.
 
+## Mind nel Finder, sul Mac
+
+Su un Mac l'app Wach0ss - Mind mette le tue cartelle nella barra laterale del Finder, come fa iCloud: apri, modifichi, sposti ed elimini con i programmi di sempre. Serve macOS 26 o successivo.
+Calendario, spese, musica e amministrazione restano sull'iPhone e nella pagina web.
+
+1. Nell'App Store del Mac cerca «Wach0ss - Mind» e installala: è gratis. Se non c'è ancora, Apple la sta finendo di verificare.
+2. Apri Mind. Un server della stessa rete compare da solo; altrimenti scegli «Altro indirizzo» e scrivilo. Poi nome utente e password, gli stessi dell'iPhone.
+3. Se Mind chiede «È il tuo server?», confronta il codice con quello della pagina web, in Panoramica, o con quello di `sudo nass impronta`.
+4. Nel Finder apri «Mind», nella barra laterale, e premi «Abilita»: macOS lo chiede una volta sola.
+
+Un file si scarica quando lo apri e, quando lo salvi, torna sul server da solo. Se il server non risponde, le modifiche aspettano sul Mac. L'icona del cervello, in alto a destra, apre le cartelle e dice
+se qualcosa non va. Fuori casa serve lo stesso accesso degli iPhone: con Tailscale va installato anche sul Mac.
+
 ## Copie di sicurezza
 
 Ogni notte il server mette da parte una copia del suo database, e tiene le ultime 14. Serve se il database si rovina, non se si rompe il disco: per quello ci vuole un secondo disco.

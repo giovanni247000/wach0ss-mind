@@ -14,9 +14,9 @@
 
 <p align="center"><a href="https://github.com/giovanni247000/wach0ss-mind/actions/workflows/prove.yml"><img src="https://github.com/giovanni247000/wach0ss-mind/actions/workflows/prove.yml/badge.svg" alt="Prove"></a></p>
 
-Qui c'è il **server**: un programma gratuito che gira su un Raspberry Pi, un mini PC o un vecchio portatile con Linux. Le persone che inviti lo usano dal computer, con il browser, e
-dall'app per iPhone [Wach0ss - Mind](https://apps.apple.com/app/id6851924038), gratis sull'App Store. I file restano a casa tua: niente abbonamenti, niente pubblicità, niente servizi di
-altri in mezzo.
+Qui c'è il **server**: un programma gratuito che gira su un Raspberry Pi, un mini PC o un vecchio portatile con Linux. Le persone che inviti lo usano dall'app per iPhone
+[Wach0ss - Mind](https://apps.apple.com/app/id6851924038), gratis sull'App Store, da qualunque computer con il browser e, su un Mac, anche [dal Finder](docs/INSTALLAZIONE.md#mind-nel-finder-sul-mac).
+I file restano a casa tua: niente abbonamenti, niente pubblicità, niente servizi di altri in mezzo.
 
 ## Installazione
 
@@ -31,7 +31,7 @@ browser, all'indirizzo scritto sotto il codice.
 
 - **Che cosa serve**: Raspberry Pi 3, 4 o 5, oppure un PC, con Raspberry Pi OS, Debian o Ubuntu **a 64 bit**. Con un altro Linux si può usare [Docker](docs/INSTALLAZIONE.md#con-docker).
 - **Un disco esterno**, per i file o per le copie di sicurezza: collegalo quando vuoi e apri la pagina «Dischi» dal browser. Lo prepara Mind, e ci sposta i file da solo.
-- **L'app** vuole un iPhone con iOS 26.1 o successivo, cioè dall'iPhone 11 in poi. La pagina web, un browser aggiornato.
+- **L'app** vuole un iPhone con iOS 26.1 o successivo, cioè dall'iPhone 11 in poi; quella per Mac, macOS 26 o successivo. La pagina web, un browser aggiornato.
 - **«git: command not found»**: prima `sudo apt update && sudo apt install -y git`.
 
 Per aggiornare, dalla stessa cartella:
@@ -61,17 +61,20 @@ La [guida all'installazione](docs/INSTALLAZIONE.md) spiega anche come raggiunger
 - **Sottoclassi**, se servono: Fatture può dividersi in Fornitori, Utenze e Affitto. Caricando un file classe e sottoclasse si scelgono sempre; una cartella le può avere già, e allora si chiede solo se sono giuste.
 - **Permessi** persona per persona e classe per classe: solo guardare, aggiungere, modificare i propri o quelli di tutti, eliminare.
 - **Calendario condiviso** con classi proprie, inviti, ripetizioni e promemoria. Un impegno privato agli altri appare come «Occupato».
-- **Spese e abbonamenti**: chi ha speso, chi ha contribuito e quanto tocca a ciascuno, i totali del mese e dell'anno, i prossimi rinnovi con un avviso sull'iPhone. Chi le vede lo sceglie chi amministra, classe per classe.
+- **Spese e abbonamenti**: chi ha speso, chi ha contribuito e quanto tocca a ciascuno, i totali del mese, dell'anno e di sempre, i prossimi rinnovi con un avviso sull'iPhone. Chi le vede lo sceglie chi amministra, classe per classe.
 - **Avvisi**: chi amministra scrive a tutti o a chi sceglie, e l'avviso arriva come notifica sugli iPhone, normale o urgente. Ognuno può anche farsi dire quando qualcuno carica un file, e chi è stato.
   Per farli arrivare subito anche ad app chiusa c'è [un passo in più](docs/INSTALLAZIONE.md#avvisi-e-notifiche).
 - **Musica**: album, artisti e playlist dai brani dell'archivio, anche a telefono bloccato e senza rete.
 - **Dal computer**, nel browser: lo stesso archivio, lo stesso calendario, le stesse spese, la stessa musica. I file e le cartelle si trascinano dentro, e si scaricano anche tutti insieme.
   Ognuno può scegliere un tema con il suo sfondo.
-- **Su iPhone**: app File, menu Condividi, widget, Siri e Comandi Rapidi, scansioni, notifiche.
+- **Su iPhone**: app File, menu Condividi, widget, Siri e Comandi Rapidi, scansioni, notifiche, dodici temi.
+- **Su Mac**: le tue cartelle stanno nella barra laterale del Finder, come quelle di iCloud. Apri, modifichi e salvi con i programmi di sempre, e tutto torna sul server da solo.
+  L'app è nell'App Store del Mac; se lì non c'è ancora, Apple la sta finendo di verificare. [Come si collega](docs/INSTALLAZIONE.md#mind-nel-finder-sul-mac).
 - **Dischi**: chi amministra li gestisce dal browser. Li prepara, li collega e li scollega, ci sposta i file di Mind, ci fa una copia di sicurezza ogni notte, o ne importa il contenuto.
 - **Sul server**: anteprime di foto, video e PDF, cestino, ripristino delle copie, esportazione di tutto in cartelle normali.
 
 Sottoclassi e spese ci sono dalla versione 1.2 dell'app per iPhone, gli avvisi dalla 1.4. Con quelle di prima tutto il resto continua a funzionare, e le spese si usano dal browser.
+Dalla 1.4, quando nell'App Store esce una versione nuova, l'app chiede di aggiornarla prima di continuare.
 
 ## Il comando `nass`
 
@@ -123,9 +126,10 @@ permesso. È offerto così com'è, senza garanzie: [LICENSE](LICENSE).
 
 ## English
 
-Wach0ss - Mind is a file archive, a shared calendar, an expense book and a music library for a home or a small office. This is the **server**, a free program for Linux; people use it from any computer's web browser and
-from the iPhone app [Wach0ss - Mind](https://apps.apple.com/app/id6851924038), free on the App Store. Files stay on your own computer: no subscriptions, no ads, no third-party
-services. The app, the web page, the server and the guide are in Italian. The app needs an iPhone with iOS 26.1 or later (iPhone 11 or newer).
+Wach0ss - Mind is a file archive, a shared calendar, an expense book and a music library for a home or a small office. This is the **server**, a free program for Linux; people use it from
+the iPhone app [Wach0ss - Mind](https://apps.apple.com/app/id6851924038), free on the App Store, from any computer's web browser and, on a Mac, from the Finder. Files stay on your own
+computer: no subscriptions, no ads, no third-party services. The apps, the web page, the server and the guide are in Italian. The iPhone app needs iOS 26.1 or later (iPhone 11 or newer);
+the Mac app needs macOS 26 or later, and comes to the Mac App Store as soon as Apple has reviewed it.
 
 On a Raspberry Pi 3, 4 or 5, or on a PC, with 64-bit Raspberry Pi OS, Debian or Ubuntu:
 
